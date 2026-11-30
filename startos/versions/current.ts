@@ -84,7 +84,7 @@ const fromKnots = {
 }
 
 export const current = VersionInfo.of({
-  version: '#knotssha:32.1:3',
+  version: '#knotssha:32.1:4',
   releaseNotes: {
     en_US: `Bitcoin Knots SHA256 32.1: Bitcoin Knots' relay and mining policy controls, with Knots' defaults, on Bitcoin Core 32.1. It follows the same chain as Bitcoin Core.
 
@@ -98,6 +98,7 @@ export const current = VersionInfo.of({
 - Download UTXO Snapshot accepts https links only and needs 11 GiB of free space. It is not offered on a pruned node with the Block Filter Index or Coinstats Index on: in that combination Bitcoin Core 32.1, and so this node, stops when the snapshot finishes validating (https://github.com/bitcoin/bitcoin/issues/36939). Turn the index off first, or sync without a snapshot.
 - Bitcoin accepts up to 64 RPC connections at once by default, so services such as Electrs can run alongside it without stalling its health checks or other services that use it. Adjust the limit under Max RPC Connections in RPC Settings. Connections from onion peers close when Bitcoin stops.
 - If Stop does not finish within 10 minutes before you update, restart the server and update once it is back up.
+- Bitcoin advertises a clearnet address to other nodes only when one is published on the Peer interface.
 
 [Full release notes](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261113)`,
     es_ES: `Bitcoin Knots SHA256 32.1: los controles de política de retransmisión y minería de Bitcoin Knots, con los valores predeterminados de Knots, sobre Bitcoin Core 32.1. Sigue la misma cadena que Bitcoin Core.
@@ -112,6 +113,7 @@ export const current = VersionInfo.of({
 - Descargar instantánea UTXO (assumeutxo) solo acepta enlaces https y necesita 11 GiB de espacio libre. No se ofrece en un nodo podado con el Índice de filtros de bloques o el Índice Coinstats activado: en esa combinación, Bitcoin Core 32.1, y por tanto este nodo, se detiene cuando la instantánea termina de validarse (https://github.com/bitcoin/bitcoin/issues/36939). Desactive primero el índice o sincronice sin instantánea.
 - Bitcoin acepta por defecto hasta 64 conexiones RPC a la vez, de modo que servicios como Electrs pueden funcionar junto a él sin bloquear sus comprobaciones de estado ni otros servicios que lo usan. Ajuste el límite en Máximo de conexiones RPC, dentro de la configuración RPC. Las conexiones de pares onion se cierran cuando Bitcoin se detiene.
 - Si Detener no termina en 10 minutos antes de actualizar, reinicie el servidor y actualice cuando vuelva a estar en marcha.
+- Bitcoin anuncia una dirección clearnet a otros nodos solo cuando hay una publicada en la interfaz Peer.
 
 [Notas completas de la versión](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261113)`,
     de_DE: `Bitcoin Knots SHA256 32.1: die Richtlinien für Weiterleitung und Mining von Bitcoin Knots, mit den Standardwerten von Knots, auf Bitcoin Core 32.1. Es folgt derselben Chain wie Bitcoin Core.
@@ -126,6 +128,7 @@ export const current = VersionInfo.of({
 - UTXO-Snapshot herunterladen (assumeutxo) akzeptiert nur https-Links und benötigt 11 GiB freien Speicherplatz. Es wird auf einem gekürzten (pruned) Knoten mit aktiviertem Blockfilter-Index oder Coinstats-Index nicht angeboten: In dieser Kombination hält Bitcoin Core 32.1, und damit dieser Knoten, an, sobald die Validierung des Snapshots abgeschlossen ist (https://github.com/bitcoin/bitcoin/issues/36939). Schalten Sie zuerst den Index aus oder synchronisieren Sie ohne Snapshot.
 - Bitcoin akzeptiert standardmäßig bis zu 64 RPC-Verbindungen gleichzeitig, sodass Dienste wie Electrs neben ihm laufen können, ohne seine Zustandsprüfungen oder andere Dienste, die es nutzen, aufzuhalten. Das Limit lässt sich unter Maximale RPC-Verbindungen in den RPC-Einstellungen anpassen. Verbindungen von Onion-Peers werden geschlossen, wenn Bitcoin stoppt.
 - Wenn Stoppen vor dem Update nicht innerhalb von 10 Minuten abgeschlossen ist, starten Sie den Server neu und aktualisieren Sie, sobald er wieder läuft.
+- Bitcoin gibt anderen Knoten nur dann eine Clearnet-Adresse bekannt, wenn auf der Peer-Schnittstelle eine veröffentlicht ist.
 
 [Vollständige Versionshinweise](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261113)`,
     pl_PL: `Bitcoin Knots SHA256 32.1: ustawienia zasad przekazywania i kopania z Bitcoin Knots, z domyślnymi wartościami Knots, na Bitcoin Core 32.1. Podąża za tym samym łańcuchem co Bitcoin Core.
@@ -140,6 +143,7 @@ export const current = VersionInfo.of({
 - Pobierz migawkę UTXO (assumeutxo) przyjmuje tylko linki https i wymaga 11 GiB wolnego miejsca. Nie jest dostępna na przyciętym węźle z włączonym Indeksem filtrów bloków lub Indeksem Coinstats: w takim połączeniu Bitcoin Core 32.1, a więc i ten węzeł, zatrzymuje się po zakończeniu walidacji migawki (https://github.com/bitcoin/bitcoin/issues/36939). Najpierw wyłącz indeks lub synchronizuj bez migawki.
 - Bitcoin domyślnie przyjmuje do 64 połączeń RPC jednocześnie, dzięki czemu usługi takie jak Electrs mogą działać obok niego bez blokowania jego kontroli stanu ani innych usług, które z niego korzystają. Limit można zmienić w polu Maksymalna liczba połączeń RPC w ustawieniach RPC. Połączenia od węzłów onion są zamykane, gdy Bitcoin się zatrzymuje.
 - Jeśli Zatrzymaj nie zakończy się w ciągu 10 minut przed aktualizacją, uruchom ponownie serwer i zaktualizuj, gdy znów będzie działał.
+- Bitcoin ogłasza innym węzłom adres clearnet tylko wtedy, gdy jest on opublikowany w interfejsie Peer.
 
 [Pełne informacje o wydaniu](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261113)`,
     fr_FR: `Bitcoin Knots SHA256 32.1 : les réglages de politique de relais et de minage de Bitcoin Knots, avec les valeurs par défaut de Knots, sur Bitcoin Core 32.1. Il suit la même chaîne que Bitcoin Core.
@@ -154,6 +158,7 @@ export const current = VersionInfo.of({
 - Télécharger l'instantané UTXO (assumeutxo) n'accepte que les liens https et nécessite 11 Gio d'espace libre. Il n'est pas proposé sur un nœud élagué dont l'Index des filtres de blocs ou l'Index Coinstats est activé : dans cette combinaison, Bitcoin Core 32.1, et donc ce nœud, s'arrête lorsque la validation de l'instantané se termine (https://github.com/bitcoin/bitcoin/issues/36939). Désactivez d'abord l'index, ou synchronisez sans instantané.
 - Bitcoin accepte par défaut jusqu'à 64 connexions RPC simultanées, afin que des services comme Electrs puissent fonctionner à ses côtés sans bloquer ses contrôles d'état ni les autres services qui l'utilisent. Ajustez la limite dans Connexions RPC maximales, dans les paramètres RPC. Les connexions des pairs onion se ferment lorsque Bitcoin s'arrête.
 - Si Arrêter ne se termine pas en 10 minutes avant la mise à jour, redémarrez le serveur et mettez à jour une fois qu’il est de nouveau en marche.
+- Bitcoin n'annonce une adresse clearnet aux autres nœuds que lorsqu'une adresse est publiée sur l'interface Peer.
 
 [Notes de version complètes](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261113)`,
   },
