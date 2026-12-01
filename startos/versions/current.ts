@@ -71,6 +71,14 @@ const removeCoinstatsIndex = async () => {
 async function rewriteConfRaw(
   effects: Parameters<typeof bitcoinConfFile.write>[0],
 ) {
+  // The version graph runs this on every update from below this revision,
+  // including from revisions that already write raw. The datacarriercost32
+  // flag tells them apart: a 32.x install has it (set by this migration's
+  // first run, before which this rewrite ran, or at install), so its file is
+  // raw already and an ini read would cut a Block Notify command at its
+  // first `;`. Without it, the file is from 31.1:4 or earlier, in ini's form.
+  // (Before raiseDatacarriercost32 sets it, in up below.)
+  if ((await storeJson.read().once())?.datacarriercost32) return
   const conf = await FileHelper.ini(bitcoinConfFile.path, z.looseObject({}), {
     bracketedArray: false,
   })
@@ -93,6 +101,8 @@ const notes = [
   'Bitcoin now also accepts peers and ZMQ connections over IPv6. It no longer tries to set up its own Tor onion service, which only produced a warning every few minutes: StartOS serves the onion address, and incoming Tor peers work as before.',
   'Download UTXO Snapshot accepts https links only and needs 11 GiB of free space. It is not offered on a pruned node with the Block Filter Index or Coinstats Index on: in that combination Bitcoin Core 32.1, and so this node, stops when the snapshot finishes validating (https://github.com/bitcoin/bitcoin/issues/36939). Turn the index off first, or sync without a snapshot.',
   "Bitcoin now also publishes its RPC login in a separate shared volume, as Bitcoin Core's package does, for services that read it there.",
+  'Bitcoin advertises a clearnet address to other nodes only when one is published on the Peer interface.',
+  'Updating no longer shortens a Block Notify command that contains a semicolon. The update to 32.1:1 kept only the part before the first semicolon; if yours had one, check it in Other Settings and set it again.',
 ].join(' ')
 
 export const current = VersionInfo.of({
@@ -100,7 +110,7 @@ export const current = VersionInfo.of({
   // Companion depends on >=#knotsprerdts:29.3:25). 32.1 is the Bitcoin Core base
   // of the installed Bitcoin Knots SHA256 release; the trailing number is this
   // package's own revision.
-  version: '#knotsprerdts:32.1:1',
+  version: '#knotsprerdts:32.1:2',
   releaseNotes: {
     en_US: notes,
     es_ES: notes,
@@ -118,9 +128,12 @@ export const current = VersionInfo.of({
     },
     // Back to a 29.3 release of this package: remove what Bitcoin Core 31 adds
     // that the older node refuses to read (both are rebuilt).
-    down: async () => {
+    down: async ({ effects }) => {
       await removeFeeEstimates()
       await removeCoinstatsIndex()
+      // The older release writes bitcoin.conf in ini's form, and may write a
+      // datacarriercost of 1 again: an upgrade back runs both steps afresh.
+      await storeJson.merge(effects, { datacarriercost32: false })
     },
     // Its own package id: no cross-flavor migrations.
     other: {},

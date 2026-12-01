@@ -63,6 +63,8 @@ export const shape = z.looseObject({
   rest: z.literal(true).catch(true),
   // Peers enforced
   listen: z.literal(true).catch(true),
+  // On, Knots announces the IP its peers see with the container's 58333 instead of the host's port.
+  discover: z.literal(false).catch(false),
   bind: z
     .tuple([
       z.literal(`0.0.0.0:${peerPortInternal}`),
@@ -1209,6 +1211,7 @@ function formToFile(
     // Enforced fields
     rpccookiefile: '.cookie',
     listen: true,
+    discover: false,
     bind: [`0.0.0.0:${peerPortInternal}`, `[::]:${peerPortInternal}`],
     whitebind: `0.0.0.0:${peerPortLocal}`,
     deprecatedrpc: 'create_bdb',
