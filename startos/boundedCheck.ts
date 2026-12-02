@@ -21,6 +21,24 @@ export const CHECK_TIMEOUT_MS = 60_000
 export const STALE_REPEATS = 2
 
 /**
+ * After this many misses in a row on the same run, the run is given up on and
+ * the next call starts a fresh one. A run can hang for good without bitcoind
+ * being at fault: start-sdk 4.1.0's `SubContainer.exec` never settles when the
+ * process fails to spawn (the spawn error is emitted before its listener is
+ * attached and its kill timer needs a pid). Waiting on that run for ever left
+ * the check at "did not answer" until the service was restarted. Three misses
+ * is about four and a half minutes at the 30 s check interval.
+ */
+export const ABANDON_AFTER = 3
+
+/**
+ * At most this many given-up runs per check may still be pending. Each is a
+ * small promise; the cap only bounds memory if every run were to hang. Past
+ * it the check waits on its current run, as before.
+ */
+export const MAX_ABANDONED = 100
+
+/**
  * Wrap a health check's `fn` so a run that never returns cannot wedge it.
  *
  * Why this exists: start-sdk's `HealthDaemon.runHealthCheckLoop` awaits `fn()`
@@ -45,10 +63,13 @@ export function bounded(
   fn: () => Result | Promise<Result>,
   onTimeout: () => Result,
   ms: number = CHECK_TIMEOUT_MS,
+  name: string = 'health check',
 ): () => Promise<Result> {
   let inFlight: Promise<Result> | null = null
   let last: Result | null = null
   let misses = 0
+  let runMisses = 0
+  let abandoned = 0
 
   return async () => {
     if (!inFlight) {
@@ -58,6 +79,7 @@ export function bounded(
           if (inFlight === run) inFlight = null
         })
       inFlight = run
+      runMisses = 0
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -83,9 +105,23 @@ export function bounded(
     }
 
     misses += 1
+    runMisses += 1
     console.warn(
-      `health check run unanswered after ${ms / 1000}s (${misses} in a row)`,
+      `${name} run unanswered after ${ms / 1000}s (${misses} in a row)`,
     )
+    if (runMisses >= ABANDON_AFTER && abandoned < MAX_ABANDONED) {
+      const stuck = inFlight
+      if (stuck) {
+        abandoned += 1
+        inFlight = null
+        // Settles later, or never; either way nothing waits on it any more.
+        stuck.then(
+          () => (abandoned -= 1),
+          () => (abandoned -= 1),
+        )
+        console.warn(`${name}: giving up on that run; the next starts afresh`)
+      }
+    }
     if (last && misses <= STALE_REPEATS) return last
     return onTimeout()
   }

@@ -7,7 +7,7 @@ import { i2pdConfFile } from './fileModels/i2pd.conf'
 import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { CHURN_FAMILY_COUNT, i2pdLogFilter } from './i2pdLogFilter'
-import { bounded } from './boundedCheck'
+import { bounded, CHECK_TIMEOUT_MS } from './boundedCheck'
 import { sdk } from './sdk'
 import {
   bitcoinCliArgs,
@@ -315,6 +315,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
             result: 'starting' as const,
             message: i18n('The Bitcoin RPC Interface is not ready'),
           }),
+          CHECK_TIMEOUT_MS,
+          'bitcoind ready check',
         ),
       },
       requires: ['nocow'],
@@ -394,6 +396,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
             result: 'starting' as const,
             message: i18n('Bitcoin did not answer this check within a minute'),
           }),
+          CHECK_TIMEOUT_MS,
+          'sync-progress',
         ),
       },
       requires: ['bitcoind'],
@@ -444,6 +448,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
             result: 'starting' as const,
             message: i18n('Bitcoin did not answer this check within a minute'),
           }),
+          CHECK_TIMEOUT_MS,
+          'background-validation',
         ),
       },
       requires: ['bitcoind'],
@@ -556,6 +562,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
             result: 'starting' as const,
             message: i18n('Bitcoin did not answer this check within a minute'),
           }),
+          CHECK_TIMEOUT_MS,
+          'index-sync',
         ),
       },
       requires: ['bitcoind'],
@@ -606,6 +614,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
             result: 'starting' as const,
             message: i18n('Bitcoin did not answer this check within a minute'),
           }),
+          CHECK_TIMEOUT_MS,
+          'peers',
         ),
       },
       requires: ['bitcoind'],
@@ -735,6 +745,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
               result: 'starting' as const,
               message: i18n('The I2P router did not answer within a minute'),
             }),
+            CHECK_TIMEOUT_MS,
+            'i2pd ready check',
           ),
         },
         requires: [],
@@ -868,6 +880,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
             result: 'starting' as const,
             message: i18n('The Bitcoin RPC Proxy is not ready'),
           }),
+          CHECK_TIMEOUT_MS,
+          'proxy ready check',
         ),
       },
       requires: ['bitcoind' as const],

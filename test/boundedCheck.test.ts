@@ -1,7 +1,12 @@
 // Run with: npm test  (node --experimental-strip-types --test test/)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bounded, STALE_REPEATS } from '../startos/boundedCheck.ts'
+import {
+  ABANDON_AFTER,
+  bounded,
+  MAX_ABANDONED,
+  STALE_REPEATS,
+} from '../startos/boundedCheck.ts'
 
 type R = {
   result: 'success' | 'starting'
@@ -81,10 +86,62 @@ test('a pending run is waited on again, not started again', async () => {
     unanswered,
     MS,
   )
-  await check()
-  await check()
-  await check()
+  for (let i = 0; i < ABANDON_AFTER; i++) await check()
   assert.equal(started, 1)
+})
+
+test('a run that never settles is given up on, and the next run answers', async () => {
+  // The first run hangs for good, as SubContainer.exec does when the spawn
+  // fails; later runs answer. Before, the check said "did not answer" until
+  // the service was restarted.
+  let started = 0
+  const check = bounded(
+    () => {
+      started += 1
+      return (started === 1 ? never() : Promise.resolve(ok('synced'))) as any
+    },
+    unanswered,
+    MS,
+  )
+  for (let i = 0; i < ABANDON_AFTER; i++) await check()
+  assert.equal(started, 1)
+  assert.deepEqual(await check(), ok('synced'))
+  assert.equal(started, 2)
+})
+
+test('given-up runs are capped, after which the current run is kept', async () => {
+  let started = 0
+  const check = bounded(
+    () => {
+      started += 1
+      return never() as any
+    },
+    unanswered,
+    1,
+  )
+  for (let i = 0; i < (MAX_ABANDONED + 2) * ABANDON_AFTER; i++) await check()
+  assert.equal(started, MAX_ABANDONED + 1)
+})
+
+test('a given-up run that settles frees its place under the cap', async () => {
+  const releases: ((r: R) => void)[] = []
+  let started = 0
+  const check = bounded(
+    () => {
+      started += 1
+      return new Promise<R>((r) => releases.push(r)) as any
+    },
+    unanswered,
+    1,
+  )
+  for (let i = 0; i < MAX_ABANDONED * ABANDON_AFTER; i++) await check()
+  assert.equal(started, MAX_ABANDONED)
+  for (const r of releases.splice(0, MAX_ABANDONED - 1)) r(ok('late'))
+  await sleep(5)
+  // The run in flight answers now; the next hang may be given up on again.
+  const before = started
+  for (let i = 0; i < ABANDON_AFTER * 3; i++) await check()
+  assert.ok(started > before + 1, `started ${started}, before ${before}`)
 })
 
 test('a run that answers late is picked up by the next call and resets the count', async () => {

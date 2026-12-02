@@ -92,7 +92,7 @@ async function rewriteConfRaw(
 }
 
 const notes = [
-  'Bitcoin Knots SHA256 32.1 (32.1.knots-sha256.20261113) on Bitcoin Core 32.1. It replaces the 31.x line: there will be no further 31.x release. This is revision 1 of the 32.1 package. Full release notes: https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261113',
+  'Bitcoin Knots SHA256 32.1 (32.1.knots-sha256.20261113) on Bitcoin Core 32.1. It replaces the 31.x line: there will be no further 31.x release. This is revision 3 of the 32.1 package. Full release notes: https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261113',
   "Fixes Stop, updates and restarts that never finish. A status check that sent the node a request that never came back stayed at Starting from then on, and it also kept the service from stopping: the RPC proxy and I2P shut down, but the node itself was never asked to, so an update sat at Installing 80% and a restart of the server hung. Each check now gives up on a request after a minute and asks again, so it can no longer hold up a stop. This does not shorten the node's own shutdown, which still has its full 5 minutes to save its data.",
   'Before updating to this version, press Stop and wait until it shows Stopped. If it does not stop within 10 minutes, or a status check has been stuck at Starting for a long time, the version you are running has this problem: restart the server, and update once it is back up. If the restart also hangs, turn the server off and on again. The node recovers from that, though its next start can take longer while it catches up on what it had not yet saved.',
   'The Datacarrier Cost default is now 2: each byte of data counts as at least 2 virtual bytes, at admission to the mempool and for mining order, eviction and fee bumping. Earlier versions of this package wrote 1 into the settings at install, so a stored 1 becomes 2 once, on this update. To keep 1, set it again in Mempool Settings after the update; it then stays.',
@@ -103,6 +103,7 @@ const notes = [
   "Bitcoin now also publishes its RPC login in a separate shared volume, as Bitcoin Core's package does, for services that read it there.",
   'Bitcoin advertises a clearnet address to other nodes only when one is published on the Peer interface.',
   'Updating no longer shortens a Block Notify command that contains a semicolon. The update to 32.1:1 kept only the part before the first semicolon; if yours had one, check it in Other Settings and set it again.',
+  'A status check that stops at "Bitcoin did not answer this check within a minute" (seen on Index Sync) now recovers on its own within about five minutes, instead of staying there until Bitcoin is restarted.',
 ].join(' ')
 
 export const current = VersionInfo.of({
@@ -110,7 +111,7 @@ export const current = VersionInfo.of({
   // Companion depends on >=#knotsprerdts:29.3:25). 32.1 is the Bitcoin Core base
   // of the installed Bitcoin Knots SHA256 release; the trailing number is this
   // package's own revision.
-  version: '#knotsprerdts:32.1:2',
+  version: '#knotsprerdts:32.1:3',
   releaseNotes: {
     en_US: notes,
     es_ES: notes,
