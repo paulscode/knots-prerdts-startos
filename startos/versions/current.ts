@@ -92,7 +92,8 @@ async function rewriteConfRaw(
 }
 
 const notes = [
-  'Bitcoin Knots SHA256 32.1 (32.1.knots-sha256.20261130) on Bitcoin Core 32.1. It replaces the 31.x line: there will be no further 31.x release. This is revision 4 of the 32.1 package. Full release notes: https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130',
+  'Bitcoin Knots SHA256 32.1 (32.1.knots-sha256.20261130) on Bitcoin Core 32.1. It replaces the 31.x line: there will be no further 31.x release. This is revision 5 of the 32.1 package. Full release notes: https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130',
+  'A cluster size limit (limitclustersize) set by hand below 0, which earlier versions read as no limit, now follows Max Mempool Size and Blocks Only, so changing either can no longer stop Bitcoin from starting. Bytes Per Sigop now accepts values up to 4294967295, as the node does.',
   "Bitcoin Knots SHA256 32.1.knots-sha256.20261130 brings in Bitcoin Knots 29.5.1's policy and fixes. Under the default policy, a public key in a spent witness script now counts as data unless a signature verifies against it.",
   "Fixes Stop, updates and restarts that never finish. A status check that sent the node a request that never came back stayed at Starting from then on, and it also kept the service from stopping: the RPC proxy and I2P shut down, but the node itself was never asked to, so an update sat at Installing 80% and a restart of the server hung. Each check now gives up on a request after a minute and asks again, so it can no longer hold up a stop. This does not shorten the node's own shutdown, which still has its full 5 minutes to save its data.",
   'Before updating to this version, press Stop and wait until it shows Stopped. If it does not stop within 10 minutes, or a status check has been stuck at Starting for a long time, the version you are running has this problem: restart the server, and update once it is back up. If the restart also hangs, turn the server off and on again. The node recovers from that, though its next start can take longer while it catches up on what it had not yet saved.',
@@ -112,7 +113,7 @@ export const current = VersionInfo.of({
   // Companion depends on >=#knotsprerdts:29.3:25). 32.1 is the Bitcoin Core base
   // of the installed Bitcoin Knots SHA256 release; the trailing number is this
   // package's own revision.
-  version: '#knotsprerdts:32.1:4',
+  version: '#knotsprerdts:32.1:5',
   releaseNotes: {
     en_US: notes,
     es_ES: notes,

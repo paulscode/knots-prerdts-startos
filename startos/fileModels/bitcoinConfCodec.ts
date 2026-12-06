@@ -144,6 +144,25 @@ export const AUTO_CLUSTER_SIZE =
   'automatic: no cluster size limit before knots#298, now the largest maxmempool allows'
 const NO_CLUSTER_SIZE_LIMIT = '-1'
 
+// For a flavor that does not know the note (Bitcoin Core 32.1 reads -1 as no
+// limit, as this node did before knots#298): each automatic limit goes back to
+// the value the user had, so that flavor neither keeps a stale number nor loses
+// "no limit" on the way back here.
+export function restoreLegacyNoLimit(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      const [entry, ...comment] = line.split('#').map((part) => part.trim())
+      const eq = entry.indexOf('=')
+      if (eq === -1 || comment.join('#') !== AUTO_CLUSTER_SIZE) return line
+      const key = entry.slice(0, eq).trim()
+      return key.slice(key.indexOf('.') + 1) === 'limitclustersize'
+        ? `${key}=${NO_CLUSTER_SIZE_LIMIT}`
+        : line
+    })
+    .join('\n')
+}
+
 function isLegacyNoLimit(value: string): boolean {
   const kvb = legacyInt64(value)
   return kvb < 0n || kvb > CLUSTER_SIZE_KVB_MAX

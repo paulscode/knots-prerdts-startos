@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   AUTO_CLUSTER_SIZE,
   fromBitcoinConf,
+  restoreLegacyNoLimit,
   toBitcoinConf,
 } from '../startos/fileModels/bitcoinConfCodec.ts'
 
@@ -90,7 +91,8 @@ limitclustersize=200
   )
 })
 
-test('maxmempool=0 does not impose a memory bound', () => {
+// maxmempool=0 skips the node's budget check; the limit stays the 300 MB default's on purpose.
+test('maxmempool=0 sets no budget, so the default bounds the limit', () => {
   assert.equal(
     rewrite('maxmempool=0\nlimitclustersize=-1\n'),
     `maxmempool=0\nlimitclustersize=7500 # ${AUTO_CLUSTER_SIZE}\n`,
@@ -154,5 +156,22 @@ test('a limit written without the note is kept when Max Mempool Size changes', (
   assert.equal(
     toBitcoinConf({ ...conf, maxmempool: 5 }),
     'maxmempool=5\nlimitclustersize=7500\n',
+  )
+})
+
+test('noblocksonly=0 turns Blocks Only on and lowers the default budget', () => {
+  assert.equal(
+    rewrite('noblocksonly=0\nlimitclustersize=-1\n'),
+    `noblocksonly=0\nlimitclustersize=125 # ${AUTO_CLUSTER_SIZE}\n`,
+  )
+})
+
+test('switching to a flavor without the note restores no limit', () => {
+  const upgraded = rewrite(
+    'maxmempool=300\nlimitclustersize=-1\nlimitclustersize=200\n\n[main]\nlimitclustersize=-1\n',
+  )
+  assert.equal(
+    restoreLegacyNoLimit(upgraded),
+    'maxmempool=300\nlimitclustersize=-1\nlimitclustersize=200\n\n[main]\nlimitclustersize=-1\n',
   )
 })
