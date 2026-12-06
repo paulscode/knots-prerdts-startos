@@ -78,7 +78,7 @@ Three models, and ownership is decided per key rather than per file: some keys a
 | `/root/.bitcoin/store.json`   | JSON   | Yes — `FileHelper.json`   | Install, every init, `main`, and several actions                                                                |
 | `/home/i2pd/data/i2pd.conf`   | INI    | Yes — `FileHelper.ini`    | Init, plus one version migration (the one-time bandwidth raise)                                                 |
 
-**Unmodeled keys survive rewrites.** Both INI models parse loosely. An out-of-range `limitclustersize` is the exception: it is rewritten to the largest limit supported by the file's mempool budgets, including the normal and Blocks Only defaults.
+**Unmodeled keys survive rewrites.** Both INI models parse loosely. An out-of-range `limitclustersize` is the exception: the node before knots#298 read it as no cluster size limit, so it is written as the largest limit the file's mempool budgets allow (including the normal and Blocks Only defaults), followed by an `# automatic: …` note. While the note is there, every save recomputes the limit, so a later Max Mempool Size or Blocks Only change keeps it valid. A `limitclustersize` without the note is yours and is never changed.
 
 ### bitcoin.conf
 

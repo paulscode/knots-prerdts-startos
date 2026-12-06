@@ -34,7 +34,7 @@ export function fromBitcoinConf(text: string) {
   let entries = conf
   let section: string | undefined
   for (const line of text.split('\n')) {
-    const entry = line.split('#')[0].trim()
+    const [entry, ...comment] = line.split('#').map((part) => part.trim())
     if (entry.startsWith('[') && entry.endsWith(']')) {
       section = entry.slice(1, -1)
       entries = sections.get(section) ?? {}
@@ -46,7 +46,11 @@ export function fromBitcoinConf(text: string) {
     const key = entry.slice(0, eq).trim()
     const value = entry.slice(eq + 1).trim()
     const { option } = scopedOption(key, section)
-    const normalized = uint32Options.has(option) ? legacyUint32(value) : value
+    const normalized = uint32Options.has(option)
+      ? legacyUint32(value)
+      : option === 'limitclustersize' && comment.join('#') === AUTO_CLUSTER_SIZE
+        ? NO_CLUSTER_SIZE_LIMIT
+        : value
     entries[key] = Object.hasOwn(entries, key)
       ? [entries[key], normalized].flat()
       : normalized
@@ -86,7 +90,8 @@ const VBYTES_PER_KVB = 1_000n
 const CLUSTER_SIZE_KVB_MAX = INT64_MAX / VBYTES_PER_KVB
 // Knots checks forty bytes of mempool budget per cluster virtual byte.
 const MEMPOOL_BYTES_PER_CLUSTER_KVB = 40n * VBYTES_PER_KVB
-const CLUSTER_SIZE_KVB_MAX_FOR_MEMPOOL = INT64_MAX / MEMPOOL_BYTES_PER_CLUSTER_KVB
+const CLUSTER_SIZE_KVB_MAX_FOR_MEMPOOL =
+  INT64_MAX / MEMPOOL_BYTES_PER_CLUSTER_KVB
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
 const configFlag = (value: string) => value === '' || legacyInt64(value) !== 0n
@@ -129,10 +134,19 @@ function largestClusterSizeKvb(settings: ConfigSetting[]): string {
   ).toString()
 }
 
-// Replaces an unrepresentable legacy limit within the file's mempool budgets.
-function legacyClusterSize(value: string, largest: () => string): string {
+// The legacy node read a negative or overflowing limit as no cluster size limit,
+// which the node now refuses. Such a limit is written as the largest one the
+// file's mempool budgets allow, with this note. Reading the note back restores
+// "no limit", so every later write recomputes it from the mempool settings it
+// writes: lowering Max Mempool Size cannot leave a limit the node refuses. A
+// limit written without the note is the user's own and is kept as it is.
+export const AUTO_CLUSTER_SIZE =
+  'automatic: no cluster size limit before knots#298, now the largest maxmempool allows'
+const NO_CLUSTER_SIZE_LIMIT = '-1'
+
+function isLegacyNoLimit(value: string): boolean {
   const kvb = legacyInt64(value)
-  return kvb < 0n || kvb > CLUSTER_SIZE_KVB_MAX ? largest() : value
+  return kvb < 0n || kvb > CLUSTER_SIZE_KVB_MAX
 }
 
 export function toBitcoinConf(
@@ -142,19 +156,19 @@ export function toBitcoinConf(
   const blocks = [...writableBlocks(conf, section)]
   let largest: string | undefined
   const clusterSize = () => {
-    largest ??= largestClusterSizeKvb(blocks.flatMap(({ settings }) => settings))
+    largest ??= largestClusterSizeKvb(
+      blocks.flatMap(({ settings }) => settings),
+    )
     return largest
   }
   return blocks
     .map(({ section, settings }) => {
       const header = section ? `[${section}]\n` : ''
-      const lines = settings.map(({ key, value, option }) => {
-        const normalized =
-          option === 'limitclustersize'
-            ? legacyClusterSize(value, clusterSize)
-            : value
-        return `${key}=${normalized}\n`
-      })
+      const lines = settings.map(({ key, value, option }) =>
+        option === 'limitclustersize' && isLegacyNoLimit(value)
+          ? `${key}=${clusterSize()} # ${AUTO_CLUSTER_SIZE}\n`
+          : `${key}=${value}\n`,
+      )
       return header + lines.join('')
     })
     .join('\n')
