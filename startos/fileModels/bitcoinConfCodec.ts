@@ -52,6 +52,7 @@ export function toBitcoinConf(
   for (const [key, value] of Object.entries(conf))
     if (value !== undefined && !isSection(value))
       for (const v of [value].flat().map(String))
+        // bitcoind reads a value only to the end of its line or its first #, so one holding either cannot be written.
         if (!/[#\r\n]/.test(v)) text += `${key}=${v}\n`
   if (section && text) text = `[${section}]\n${text}`
   for (const [key, value] of Object.entries(conf))
