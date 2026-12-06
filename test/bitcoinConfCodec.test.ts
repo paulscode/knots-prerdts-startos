@@ -52,3 +52,44 @@ maxscriptsize=1650
 `,
   )
 })
+
+test('an out-of-range limitclustersize becomes the largest the node accepts', () => {
+  assert.deepEqual(
+    fromBitcoinConf(`limitclustersize=-1
+main.limitclustersize=9223372036854776
+regtest.limitclustersize=101
+`),
+    {
+      limitclustersize: '7500',
+      'main.limitclustersize': '7500',
+      'regtest.limitclustersize': '101',
+    },
+  )
+})
+
+test('the largest limitclustersize follows the smallest maxmempool in the file', () => {
+  assert.deepEqual(
+    fromBitcoinConf(`maxmempool=300
+limitclustersize=-1
+
+[main]
+maxmempool=5
+limitclustersize=-5
+limitclustersize=200
+`),
+    {
+      maxmempool: '300',
+      limitclustersize: '125',
+      main: { maxmempool: '5', limitclustersize: ['125', '200'] },
+    },
+  )
+})
+
+test('a maxmempool of 0 or less does not count; the default 300 MB applies', () => {
+  assert.deepEqual(
+    fromBitcoinConf(`maxmempool=0
+limitclustersize=-1
+`),
+    { maxmempool: '0', limitclustersize: '7500' },
+  )
+})
