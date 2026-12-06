@@ -78,7 +78,7 @@ Three models, and ownership is decided per key rather than per file: some keys a
 | `/root/.bitcoin/store.json`   | JSON   | Yes — `FileHelper.json`   | Install, every init, `main`, and several actions                                                                |
 | `/home/i2pd/data/i2pd.conf`   | INI    | Yes — `FileHelper.ini`    | Init, plus one version migration (the one-time bandwidth raise)                                                 |
 
-**A key the package does not model is left alone.** Both INI models parse loosely, so a setting you add by hand that the schema does not declare rides through every rewrite untouched. Everything below concerns the keys the package _does_ declare.
+**Unmodeled keys survive rewrites.** Both INI models parse loosely. An out-of-range `limitclustersize` is the exception: it is rewritten to the largest limit supported by the file's mempool budgets, including the normal and Blocks Only defaults.
 
 ### bitcoin.conf
 

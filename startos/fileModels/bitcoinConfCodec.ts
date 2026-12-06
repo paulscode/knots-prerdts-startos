@@ -16,82 +16,37 @@ function legacyInt64(value: string): bigint {
   return n < INT64_MIN ? INT64_MIN : n > INT64_MAX ? INT64_MAX : n
 }
 
-// Preserve the legacy node's uint32 value after saturating decimal int64 parsing.
 function legacyUint32(value: string): string {
   return BigInt.asUintN(UINT32_BITS, legacyInt64(value)).toString()
 }
 
-// -limitclustersize is in kvB and the node multiplies it by 1000. The legacy node
-// did so unchecked, and the cluster code reads the limit as unsigned, so a
-// negative value meant no cluster size limit (and skipped the -maxmempool
-// check). The node now refuses one below 0 or one whose product overflows. The
-// closest it accepts to "no limit" is the largest limit -maxmempool allows,
-// which must hold 40 clusters: maxmempool MB * 25 kvB. Every maxmempool in the
-// file counts (top level, prefixed or in a section), so the value suits each
-// network; without one, the node's default 300 MB applies.
-const DEFAULT_MAXMEMPOOL_MB = 300n
-const CLUSTER_SIZE_KVB_MAX = INT64_MAX / 1000n
-const CLUSTER_SIZE_KVB_PER_MEMPOOL_MB = 25n
-const CLUSTER_SIZE_KVB_MAX_FOR_MEMPOOL = INT64_MAX / 40_000n
-
-function largestClusterSizeKvb(maxmempoolValues: string[]): string {
-  const positive = maxmempoolValues.map(legacyInt64).filter((mb) => mb > 0n)
-  const mb = positive.length
-    ? positive.reduce((a, b) => (a < b ? a : b))
-    : DEFAULT_MAXMEMPOOL_MB
-  const kvb = mb * CLUSTER_SIZE_KVB_PER_MEMPOOL_MB
-  return (
-    kvb < CLUSTER_SIZE_KVB_MAX_FOR_MEMPOOL
-      ? kvb
-      : CLUSTER_SIZE_KVB_MAX_FOR_MEMPOOL
-  ).toString()
+function scopedOption(key: string, section?: string) {
+  const dot = section ? -1 : key.indexOf('.')
+  return {
+    scope: (dot < 0 ? section : key.slice(0, dot)) || null,
+    option: key.slice(dot + 1),
+  }
 }
 
-function legacyClusterSize(value: string, largest: () => string): string {
-  const kvb = legacyInt64(value)
-  return kvb < 0n || kvb > CLUSTER_SIZE_KVB_MAX ? largest() : value
-}
-
-// Each line's entry: its section (or null at the top level), key and option name.
-function* configEntries(text: string) {
-  let section: string | null = null
+export function fromBitcoinConf(text: string) {
+  const conf: Record<string, unknown> = {}
+  const sections = new Map<string, Record<string, unknown>>()
+  let entries = conf
+  let section: string | undefined
   for (const line of text.split('\n')) {
     const entry = line.split('#')[0].trim()
     if (entry.startsWith('[') && entry.endsWith(']')) {
       section = entry.slice(1, -1)
-      yield { section, header: true as const }
+      entries = sections.get(section) ?? {}
+      sections.set(section, entries)
       continue
     }
     const eq = entry.indexOf('=')
     if (eq === -1) continue
     const key = entry.slice(0, eq).trim()
     const value = entry.slice(eq + 1).trim()
-    const option = section === null ? key.slice(key.indexOf('.') + 1) : key
-    yield { section, header: false as const, key, value, option }
-  }
-}
-
-export function fromBitcoinConf(text: string) {
-  const maxmempool: string[] = []
-  for (const e of configEntries(text))
-    if (!e.header && e.option === 'maxmempool') maxmempool.push(e.value)
-  const largest = () => largestClusterSizeKvb(maxmempool)
-
-  const conf: Record<string, unknown> = {}
-  const sections = new Map<string, Record<string, unknown>>()
-  let entries = conf
-  for (const e of configEntries(text)) {
-    if (e.header) {
-      entries = sections.get(e.section) ?? {}
-      sections.set(e.section, entries)
-      continue
-    }
-    const { key, value, option } = e
-    const normalized = uint32Options.has(option)
-      ? legacyUint32(value)
-      : option === 'limitclustersize'
-        ? legacyClusterSize(value, largest)
-        : value
+    const { option } = scopedOption(key, section)
+    const normalized = uint32Options.has(option) ? legacyUint32(value) : value
     entries[key] = Object.hasOwn(entries, key)
       ? [entries[key], normalized].flat()
       : normalized
@@ -99,23 +54,108 @@ export function fromBitcoinConf(text: string) {
   return Object.fromEntries([...sections, ...Object.entries(conf)])
 }
 
-export function toBitcoinConf(
+type ConfigSetting = ReturnType<typeof scopedOption> & {
+  key: string
+  value: string
+}
+
+type ConfigBlock = { section?: string; settings: ConfigSetting[] }
+
+function* writableBlocks(
   conf: Record<string, unknown>,
   section?: string,
-): string {
+): Generator<ConfigBlock> {
   const isSection = (v: unknown): v is Record<string, unknown> =>
     !!v && typeof v === 'object' && !Array.isArray(v)
-  let text = ''
+  const settings: ConfigSetting[] = []
   for (const [key, value] of Object.entries(conf))
     if (value !== undefined && !isSection(value))
       for (const v of [value].flat().map(String))
         // bitcoind reads a value only to the end of its line or its first #, so one holding either cannot be written.
-        if (!/[#\r\n]/.test(v)) text += `${key}=${v}\n`
-  if (section && text) text = `[${section}]\n${text}`
+        if (!/[#\r\n]/.test(v))
+          settings.push({ key, value: v, ...scopedOption(key, section) })
+  if (settings.length) yield { section, settings }
   for (const [key, value] of Object.entries(conf))
-    if (isSection(value)) {
-      const child = toBitcoinConf(value, section ? `${section}.${key}` : key)
-      text += text && child ? `\n${child}` : child
+    if (isSection(value))
+      yield* writableBlocks(value, section ? `${section}.${key}` : key)
+}
+
+const DEFAULT_MAXMEMPOOL_MB = 300n
+const BLOCKS_ONLY_MAXMEMPOOL_MB = 5n
+const VBYTES_PER_KVB = 1_000n
+const CLUSTER_SIZE_KVB_MAX = INT64_MAX / VBYTES_PER_KVB
+// Knots checks forty bytes of mempool budget per cluster virtual byte.
+const MEMPOOL_BYTES_PER_CLUSTER_KVB = 40n * VBYTES_PER_KVB
+const CLUSTER_SIZE_KVB_MAX_FOR_MEMPOOL = INT64_MAX / MEMPOOL_BYTES_PER_CLUSTER_KVB
+
+const min = (a: bigint, b: bigint) => (a < b ? a : b)
+const configFlag = (value: string) => value === '' || legacyInt64(value) !== 0n
+
+function largestClusterSizeKvb(settings: ConfigSetting[]): string {
+  const budgetScopes = new Set<string | null>()
+  const blocksOnlyScopes = new Set<string | null>()
+  let smallest: bigint | undefined
+  for (const { scope, option, value } of settings) {
+    switch (option) {
+      case 'maxmempool':
+      case 'nomaxmempool': {
+        budgetScopes.add(scope)
+        const mb =
+          option === 'maxmempool'
+            ? legacyInt64(value)
+            : BigInt(!configFlag(value))
+        if (mb > 0n) smallest = min(smallest ?? mb, mb)
+        break
+      }
+      case 'blocksonly':
+      case 'noblocksonly':
+        if (configFlag(value) === (option === 'blocksonly'))
+          blocksOnlyScopes.add(scope)
     }
-  return text
+  }
+  if (!budgetScopes.has(null)) {
+    const usesBlocksOnlyDefault = [...blocksOnlyScopes].some(
+      (scope) => !budgetScopes.has(scope),
+    )
+    const mb = usesBlocksOnlyDefault
+      ? BLOCKS_ONLY_MAXMEMPOOL_MB
+      : DEFAULT_MAXMEMPOOL_MB
+    smallest = min(smallest ?? mb, mb)
+  }
+  return min(
+    ((smallest ?? DEFAULT_MAXMEMPOOL_MB) * 1_000_000n) /
+      MEMPOOL_BYTES_PER_CLUSTER_KVB,
+    CLUSTER_SIZE_KVB_MAX_FOR_MEMPOOL,
+  ).toString()
+}
+
+// Replaces an unrepresentable legacy limit within the file's mempool budgets.
+function legacyClusterSize(value: string, largest: () => string): string {
+  const kvb = legacyInt64(value)
+  return kvb < 0n || kvb > CLUSTER_SIZE_KVB_MAX ? largest() : value
+}
+
+export function toBitcoinConf(
+  conf: Record<string, unknown>,
+  section?: string,
+): string {
+  const blocks = [...writableBlocks(conf, section)]
+  let largest: string | undefined
+  const clusterSize = () => {
+    largest ??= largestClusterSizeKvb(blocks.flatMap(({ settings }) => settings))
+    return largest
+  }
+  return blocks
+    .map(({ section, settings }) => {
+      const header = section ? `[${section}]\n` : ''
+      const lines = settings.map(({ key, value, option }) => {
+        const normalized =
+          option === 'limitclustersize'
+            ? legacyClusterSize(value, clusterSize)
+            : value
+        return `${key}=${normalized}\n`
+      })
+      return header + lines.join('')
+    })
+    .join('\n')
 }
