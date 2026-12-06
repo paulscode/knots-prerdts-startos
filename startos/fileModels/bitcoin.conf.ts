@@ -413,7 +413,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     default: null,
     required: false,
     min: 0,
-    max: 20,
+    max: UINT32_MAX,
     integer: true,
     units: i18n('bytes'),
     footnote: `${i18n('Default')}: 20 bytes`,
