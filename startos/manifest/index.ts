@@ -18,7 +18,7 @@ export const manifest = setupManifest({
         dockerBuild: {
           buildArgs: {
             // The release's full version string; see UPDATING.md.
-            VERSION: '32.1.knots-sha256.20261113',
+            VERSION: '32.1.knots-sha256.20261130',
           },
         },
       },
