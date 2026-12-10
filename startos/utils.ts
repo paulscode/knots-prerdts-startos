@@ -79,7 +79,7 @@ export const i2pSocksPort = 4447
 export const i2PSamAddress = `127.0.0.1:${i2pSamPort}`
 
 export const bitcoinMounts = sdk.Mounts.of().mountVolume({
-  volumeId: 'main',
+  volume: sdk.volumes.main,
   subpath: null,
   mountpoint: rootDir,
   readonly: false,
@@ -189,7 +189,45 @@ export function bitcoinCliArgs(opts: { wallet?: string } = {}): string[] {
   return ['bitcoin-cli', ...rpcArgs(opts)]
 }
 
-/** Historical hardcoded wallet name used by the Wallet-group Actions. */
+export const localBitcoinCliArgs = () => [
+  ...bitcoinCliArgs(),
+  '-rpcconnect=127.0.0.1',
+]
+
+export const listWalletsArgs = () => [...localBitcoinCliArgs(), 'listwallets']
+
+type BitcoinCliResult = { exitCode: number | null; stderr: string | Buffer }
+
+export function bitcoinCliErrorCode(result: BitcoinCliResult): number | null {
+  if (!result.exitCode) return null
+  const code = /^error code: (-\d+)$/m.exec(String(result.stderr))?.[1]
+  return code === undefined ? null : Number(code)
+}
+
+export function parseWalletList(stdout: string | Buffer): string[] {
+  const wallets: unknown = JSON.parse(String(stdout))
+  if (
+    !Array.isArray(wallets) ||
+    wallets.some((name) => typeof name !== 'string')
+  )
+    throw new Error('Invalid listwallets response')
+  return wallets
+}
+
+/** Null when the RPC response does not establish wallet availability. */
+export function walletRpcAvailability(
+  result: BitcoinCliResult & { stdout: string | Buffer },
+): boolean | null {
+  if (bitcoinCliErrorCode(result) === -32601) return false
+  if (result.exitCode !== 0) return null
+  try {
+    parseWalletList(result.stdout)
+    return true
+  } catch {
+    return null
+  }
+}
+
 export const defaultWalletName = 'coin'
 
 function walletSendFeeError(): string {
@@ -227,10 +265,29 @@ export function walletLabel(name: string): string {
  *  Pass `effects` to subscribe reactively (metadata builders); omit it for a
  *  one-shot read (execution functions). */
 export async function getSelectedWallet(effects?: T.Effects): Promise<string> {
-  const store = effects
-    ? await storeJson.read().const(effects)
-    : await storeJson.read().once()
-  return store?.selectedWallet ?? defaultWalletName
+  const selected = storeJson.read((s) => s.selectedWallet)
+  return (
+    (effects ? await selected.const(effects) : await selected.once()) ??
+    defaultWalletName
+  )
+}
+
+export const walletBlockReason = (available: boolean | null) =>
+  available === true
+    ? null
+    : available === false
+      ? ('Wallet is disabled' as const)
+      : ('The Bitcoin RPC Interface is not ready' as const)
+
+/** Wallet actions require confirmed RPC availability for this run. */
+export async function walletVisibility(
+  effects: T.Effects,
+): Promise<'enabled' | { disabled: string }> {
+  const available = await storeJson
+    .read((s) => s.walletRpcAvailable)
+    .const(effects)
+  const reason = walletBlockReason(available)
+  return reason ? { disabled: i18n(reason) } : 'enabled'
 }
 
 /** True if `name` is safe to embed in a filesystem path under the datadir.

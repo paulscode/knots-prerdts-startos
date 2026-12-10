@@ -87,7 +87,7 @@ const fromKnots = {
 }
 
 export const current = VersionInfo.of({
-  version: '#knotssha:32.1:6',
+  version: '#knotssha:32.1:7',
   releaseNotes: {
     en_US: `Bitcoin Knots SHA256 32.1: Bitcoin Knots' relay and mining policy controls, with Knots' defaults, on Bitcoin Core 32.1. It follows the same chain as Bitcoin Core.
 
@@ -102,8 +102,10 @@ export const current = VersionInfo.of({
 - Bitcoin accepts up to 64 RPC connections at once by default, so services such as Electrs can run alongside it without stalling its health checks or other services that use it. Adjust the limit under Max RPC Connections in RPC Settings. Connections from onion peers close when Bitcoin stops.
 - If Stop does not finish within 10 minutes before you update, restart the server and update once it is back up.
 - Bitcoin advertises a clearnet address to other nodes only when one is published on the Peer interface.
-- A health check that stops at "Bitcoin did not answer this check within a minute" (seen on Index Sync) now recovers on its own within about five minutes, instead of staying there until Bitcoin is restarted.
 - Bitcoin Knots SHA256 32.1.knots-sha256.20261130 brings in Bitcoin Knots 29.5.1's policy and fixes. Under the default policy, a public key in a spent witness script now counts as data unless a signature verifies against it.
+- Stopping Bitcoin no longer waits for a health check to finish.
+- An empty Connect list in Peer Settings turns off automatic outbound connections.
+- The built-in I2P router now uses i2pd 3.0.
 
 [Full release notes](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     es_ES: `Bitcoin Knots SHA256 32.1: los controles de política de retransmisión y minería de Bitcoin Knots, con los valores predeterminados de Knots, sobre Bitcoin Core 32.1. Sigue la misma cadena que Bitcoin Core.
@@ -119,8 +121,10 @@ export const current = VersionInfo.of({
 - Bitcoin acepta por defecto hasta 64 conexiones RPC a la vez, de modo que servicios como Electrs pueden funcionar junto a él sin bloquear sus comprobaciones de estado ni otros servicios que lo usan. Ajuste el límite en Máximo de conexiones RPC, dentro de la configuración RPC. Las conexiones de pares onion se cierran cuando Bitcoin se detiene.
 - Si Detener no termina en 10 minutos antes de actualizar, reinicie el servidor y actualice cuando vuelva a estar en marcha.
 - Bitcoin anuncia una dirección clearnet a otros nodos solo cuando hay una publicada en la interfaz Peer.
-- Una comprobación de estado que se queda en "Bitcoin no respondió a esta comprobación en un minuto" (visto en Sincronización de índices) ahora se recupera sola en unos cinco minutos, en lugar de quedarse así hasta que se reinicia Bitcoin.
 - Bitcoin Knots SHA256 32.1.knots-sha256.20261130 incorpora la política y las correcciones de Bitcoin Knots 29.5.1. Con la política predeterminada, una clave pública en un script de testigo gastado ahora cuenta como datos salvo que se verifique correctamente una firma con esa clave.
+- Al detener Bitcoin ya no se espera a que termine una comprobación de estado en curso.
+- Una lista vacía en el modo Conectar de los ajustes de pares desactiva las conexiones salientes automáticas.
+- El enrutador I2P integrado ahora usa i2pd 3.0.
 
 [Notas completas de la versión](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     de_DE: `Bitcoin Knots SHA256 32.1: die Richtlinien für Weiterleitung und Mining von Bitcoin Knots, mit den Standardwerten von Knots, auf Bitcoin Core 32.1. Es folgt derselben Chain wie Bitcoin Core.
@@ -136,8 +140,10 @@ export const current = VersionInfo.of({
 - Bitcoin akzeptiert standardmäßig bis zu 64 RPC-Verbindungen gleichzeitig, sodass Dienste wie Electrs neben ihm laufen können, ohne seine Zustandsprüfungen oder andere Dienste, die es nutzen, aufzuhalten. Das Limit lässt sich unter Maximale RPC-Verbindungen in den RPC-Einstellungen anpassen. Verbindungen von Onion-Peers werden geschlossen, wenn Bitcoin stoppt.
 - Wenn Stoppen vor dem Update nicht innerhalb von 10 Minuten abgeschlossen ist, starten Sie den Server neu und aktualisieren Sie, sobald er wieder läuft.
 - Bitcoin gibt anderen Knoten nur dann eine Clearnet-Adresse bekannt, wenn auf der Peer-Schnittstelle eine veröffentlicht ist.
-- Eine Zustandsprüfung, die bei „Bitcoin hat auf diese Prüfung nicht innerhalb einer Minute geantwortet“ stehen bleibt (gesehen bei Index-Synchronisierung), erholt sich jetzt innerhalb von etwa fünf Minuten von selbst, statt so zu bleiben, bis Bitcoin neu gestartet wird.
 - Bitcoin Knots SHA256 32.1.knots-sha256.20261130 übernimmt die Richtlinien und Korrekturen von Bitcoin Knots 29.5.1. Nach der Standardrichtlinie zählt ein öffentlicher Schlüssel in einem ausgegebenen Witness-Skript jetzt als Daten, sofern nicht eine Signatur mit diesem Schlüssel erfolgreich geprüft wird.
+- Beim Stoppen wartet Bitcoin nicht mehr auf den Abschluss einer laufenden Zustandsprüfung.
+- Eine leere Liste im Modus Verbinden deaktiviert automatische ausgehende Verbindungen.
+- Der integrierte I2P-Router verwendet jetzt i2pd 3.0.
 
 [Vollständige Versionshinweise](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     pl_PL: `Bitcoin Knots SHA256 32.1: ustawienia zasad przekazywania i kopania z Bitcoin Knots, z domyślnymi wartościami Knots, na Bitcoin Core 32.1. Podąża za tym samym łańcuchem co Bitcoin Core.
@@ -153,8 +159,10 @@ export const current = VersionInfo.of({
 - Bitcoin domyślnie przyjmuje do 64 połączeń RPC jednocześnie, dzięki czemu usługi takie jak Electrs mogą działać obok niego bez blokowania jego kontroli stanu ani innych usług, które z niego korzystają. Limit można zmienić w polu Maksymalna liczba połączeń RPC w ustawieniach RPC. Połączenia od węzłów onion są zamykane, gdy Bitcoin się zatrzymuje.
 - Jeśli Zatrzymaj nie zakończy się w ciągu 10 minut przed aktualizacją, uruchom ponownie serwer i zaktualizuj, gdy znów będzie działał.
 - Bitcoin ogłasza innym węzłom adres clearnet tylko wtedy, gdy jest on opublikowany w interfejsie Peer.
-- Sprawdzenie stanu, które zatrzymuje się na „Bitcoin nie odpowiedział na to sprawdzenie w ciągu minuty” (widziane przy Synchronizacji indeksów), teraz samo wraca do normy w ciągu około pięciu minut, zamiast pozostawać tak do ponownego uruchomienia Bitcoin.
 - Bitcoin Knots SHA256 32.1.knots-sha256.20261130 wprowadza zasady i poprawki z Bitcoin Knots 29.5.1. Przy domyślnych zasadach klucz publiczny w wydanym skrypcie witness jest teraz liczony jako dane, chyba że podpis zostanie poprawnie zweryfikowany za pomocą tego klucza.
+- Zatrzymanie Bitcoina nie czeka już na zakończenie trwającej kontroli stanu.
+- Pusta lista w trybie Połącz wyłącza automatyczne połączenia wychodzące.
+- Wbudowany router I2P korzysta teraz z i2pd 3.0.
 
 [Pełne informacje o wydaniu](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     fr_FR: `Bitcoin Knots SHA256 32.1 : les réglages de politique de relais et de minage de Bitcoin Knots, avec les valeurs par défaut de Knots, sur Bitcoin Core 32.1. Il suit la même chaîne que Bitcoin Core.
@@ -170,8 +178,10 @@ export const current = VersionInfo.of({
 - Bitcoin accepte par défaut jusqu'à 64 connexions RPC simultanées, afin que des services comme Electrs puissent fonctionner à ses côtés sans bloquer ses contrôles d'état ni les autres services qui l'utilisent. Ajustez la limite dans Connexions RPC maximales, dans les paramètres RPC. Les connexions des pairs onion se ferment lorsque Bitcoin s'arrête.
 - Si Arrêter ne se termine pas en 10 minutes avant la mise à jour, redémarrez le serveur et mettez à jour une fois qu’il est de nouveau en marche.
 - Bitcoin n'annonce une adresse clearnet aux autres nœuds que lorsqu'une adresse est publiée sur l'interface Peer.
-- Une vérification d'état bloquée sur « Bitcoin n'a pas répondu à cette vérification en une minute » (vu sur Synchronisation des index) se rétablit désormais d'elle-même en cinq minutes environ, au lieu de rester ainsi jusqu'au redémarrage de Bitcoin.
 - Bitcoin Knots SHA256 32.1.knots-sha256.20261130 reprend la politique et les correctifs de Bitcoin Knots 29.5.1. Avec la politique par défaut, une clé publique dans un script de témoin dépensé est désormais comptée comme des données, sauf si une signature a été vérifiée avec cette clé.
+- L'arrêt de Bitcoin n'attend plus la fin d'un contrôle d'état en cours.
+- Une liste vide en mode Connecter désactive les connexions sortantes automatiques.
+- Le routeur I2P intégré utilise désormais i2pd 3.0.
 
 [Notes de version complètes](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
   },

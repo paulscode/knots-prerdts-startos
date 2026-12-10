@@ -70,5 +70,5 @@ tag can reword those messages; that fails open — a reworded family passes the
 filter and the log flood returns — rather than dropping evidence, but it means
 an i2pd bump owes a re-validation: run `npm test`, then watch a few hours of
 live service logs and fold any reworded families back into the list (and its
-test corpus). The same filter and test ship in `bitcoin-core-startos` and the
-Knots packages, which maintain their own copies.
+test corpus).
+The filter and its test ship verbatim in `bitcoin-core-startos` and the other Knots package. Update all three together and keep each message while any of the packages still pins an image that emits it.

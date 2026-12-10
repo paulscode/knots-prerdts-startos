@@ -125,6 +125,14 @@ Three values are coerced rather than enforced: a `prune` target between 1 and th
 
 **Values are written verbatim.** bitcoind takes everything after the first `=` as the value, quotes and backslashes included, up to the end of the line or a `#`. The package quotes and escapes nothing, so a Block Notify command reaches the shell exactly as entered, and Block Notify and the peer lists refuse `#` and line breaks.
 
+**An empty Connect list disables automatic outbound connections.** The file model reads `connect=` and `connect=0` as empty and saves the restriction as `noconnect=1`. Older revisions keep the flag on downgrade even though they do not show it in Peer Settings. An empty Add Node list does not restrict automatic connections. Saving an existing Connect configuration preserves hand-written `addnode=` entries. A blank `permitephemeral=`, which Knots reads as enabling every option, is written back as `permitephemeral=anchor,send,dust`.
+
+In the default section, a negating `noconnect` discards earlier `connect` targets, not later ones. Knots treats `noconnect=0` as a target, not a negation. The file model preserves that hidden target while the visible Connect list is unchanged.
+
+Modeled booleans and `blockfilterindex` in this file’s default section use Knots’ first effective value after the last negation. An unrelated save keeps a final negation so a later `includeconf` value can still apply. Pruning writes an explicit `txindex=0` instead.
+
+An unrelated save preserves the block filter index’s all-types or named-filter mode. It leaves `blockfilterindex` and `disablewallet` unset when absent from the main file, so an included assignment can still apply.
+
 ### i2pd.conf
 
 Written at init, which is what makes most of it yours. `merge` fills in missing keys from their defaults and repairs invalid ones; a valid value you set survives — `bandwidth` accepts `L`, `O`, `P`, `X`, or a number in KB/s. The one exception, once: the release that raised the shipped bandwidth default from `L` to `O` also raises an existing `bandwidth = L` in a single migration write, because the package cannot tell its own old default from a hand-set `L`. That release's notes disclose it; any value set afterwards, `L` included, sticks.
@@ -133,7 +141,7 @@ The exceptions are literals, repaired at the next init: `log=stdout` and `loglev
 
 ### store.json
 
-StartOS-side state, none of it upstream configuration. `reindexBlockchain` and `reindexChainstate` are one-shot flags: the next start converts each into a bitcoind argument and clears it. `fullySynced` gates the Sync Complete notification, and `snapshotInUse` records that a UTXO snapshot is loaded. `selectedWallet` records which wallet the Wallet-group actions operate on. `reattachPeerOnions` keeps the legacy peer-address migration pending until a compatible Tor and an enabled peer binding are available.
+StartOS-side state, none of it upstream configuration. `reindexBlockchain` and `reindexChainstate` are one-shot flags: the next start converts each into a bitcoind argument and clears it. `fullySynced` gates the Sync Complete notification, and `snapshotInUse` records that a UTXO snapshot is loaded. `selectedWallet` records which wallet the Wallet-group actions operate on. `snapshotBlockedByNode` and `walletRpcAvailable` record what the running node reported for the action guards; each start resets them to `null` (not yet probed). `reattachPeerOnions` keeps the legacy peer-address migration pending until a compatible Tor and an enabled peer binding are available.
 
 The store is shared across bitcoind flavors along with the rest of the volume, which is why every flavor declares all of these keys — including ones it never acts on.
 
@@ -227,7 +235,7 @@ Bootstraps a new node from a UTXO snapshot instead of waiting out a full sync. R
 
 - **What it changes:** downloads the snapshot into `tmp/` on the `main` volume — over https only, redirects included, and only once 11 GiB is free there — loads it with `loadtxoutset` as the active chainstate, and sets `snapshotInUse` in `store.json`.
 - **Cost:** hours. The download is bounded by a transfer-speed floor rather than a deadline, and by size: it stops at 11 GiB, above the largest snapshot this node accepts, counted across all six attempts a dropped transfer may resume in. It then waits — up to six hours — for the node's headers to reach the snapshot height before loading. Background sync from genesis continues underneath and eventually validates up to that height; the `background-validation` health check tracks it.
-- **Not offered on a pruned node with `blockfilterindex` or `coinstatsindex` on:** the current Bitcoin Core release (and so this node) stops when background validation finishes, or after an unclean stop during it, in that combination ([bitcoin/bitcoin#36939](https://github.com/bitcoin/bitcoin/issues/36939)); the action is disabled with that reason and refuses to run (`startos/snapshotGuard.ts`).
+- **Not offered on a pruned node with `blockfilterindex` or `coinstatsindex` on:** the current Bitcoin Core release (and so this node) stops when background validation finishes, or after an unclean stop during it, in that combination ([bitcoin/bitcoin#36939](https://github.com/bitcoin/bitcoin/issues/36939)). The action stays disabled until `index-sync` confirms the running node's pruning and index state (`getblockchaininfo.pruned` and `getindexinfo`), including indexes enabled through `includeconf`. It requires successful live checks before the download and before `loadtxoutset`; a failed or incomplete reply does not authorize loading.
 - **What happens next:** the action returns as soon as the download starts, so the work outlives the request. Success is visible as the chainstate jumping forward; failure arrives as a [task](#tasks).
 - **Repeat safety:** safe to re-run, but not resumable across attempts. The temporary file is deleted whether the attempt succeeded or failed — `loadtxoutset` consumes it — so a retry downloads from scratch.
 - **Trust:** the snapshot is checked against a hash compiled into bitcoind, but the URL is fetched before that check, so only use a source you trust. Its certificate must chain to a public CA, so a server on the LAN with a self-signed certificate is refused.
@@ -242,7 +250,7 @@ A read-only snapshot for diagnosis: peer counts split inbound and outbound, bloc
 
 ### Wallet — Select Wallet, Get Balance, Get Address, Send Coins, Send All Coins, Sign Message, Backup wallet, Restore wallet, Remove wallet
 
-Knots' built-in wallet, surfaced as actions. All nine are grouped under **Wallet**, all are **only available while the service is running**, and **all nine disappear entirely when `disablewallet` is on** — so a node configured without a wallet shows none of them.
+Knots' built-in wallet, surfaced as actions. All nine are grouped under **Wallet** and are available only after the running node confirms it serves wallet RPCs. The `wallet-rpc-state` probe records `walletRpcAvailable` in `store.json` independently of index sync. `listwallets` returning an empty list confirms availability; method-not-found confirms wallets are disabled, including through `includeconf`. A node that has not answered does not offer Wallet actions.
 
 - **Select Wallet** decides which wallet every other action in the group operates on, and its description names the current selection. The default is the historical hardcoded wallet name, so an existing install is unchanged.
 - **Get Balance** and **Get Address** read; Get Balance lists the trusted, untrusted-pending and immature balances as separate copyable fields, and Get Address returns a new segwit address each time, copyable and as a QR code.
@@ -304,11 +312,11 @@ Out of IBD it reads `loading`, "Catching up: N blocks behind", when the best hea
 
 **`i2pd` is the one check written to distinguish "slow" from "never".** Everything reads as starting during the five-minute grace period. Past it, an empty network database means the router never reached a reseed server and will not recover on its own; a reported router error status is surfaced with its number; and a router that has reseeded but built no tunnels yet reports `starting`, because that one does resolve itself.
 
-**It fails closed.** A reply the router cannot answer properly — a JSON-RPC error object rather than a result — carries no numbers, and every comparison above is false against nothing, so such a reply used to fall through to success on a router that had told it nothing. It now reports `starting` until there is a real answer. That matters because the check queries `RouterInfo` without authenticating, which i2pd accepts only because it never validates the token it issues; if it ever starts validating, every reply becomes an error object.
+**It fails closed.** The check authenticates on the loopback I2PControl port using the password as i2pd reads it from `i2pd.conf`. It reuses the token and authenticates again if i2pd rejects it after expiration or a restart. Without a router status, the check reports `starting`, not success.
 
 The empty-network-database case is usually not an I2P fault. Reseeding resolves hostnames over the container's resolver, which is the only thing on the node that does — bitcoind resolves through Tor's SOCKS proxy — so a server whose resolver is not answering breaks I2P alone and looks like an I2P bug. `start-cli package attach bitcoind -- sh -c 'getent hosts start9.com'` separates the two: an instant failure is a resolver that is not there, a slow one is upstream servers that are not answering. The same fault shows up in the service logs as bitcoind repeating `Couldn't listen: Cannot connect to 127.0.0.1:7656`, which is the SAM bridge, not the resolver, but the same root cause — i2pd logs at `warn`, so its own account of the failure is in those logs too.
 
-**The i2pd stream is filtered before it reaches the service log.** At `warn` a healthy router also narrates its routine network weather at ~25 lines a minute, burying bitcoind's roughly one line a minute. The daemon's stdout and stderr pass through `startos/i2pdLogFilter.ts`, which drops exactly the measured weather families: transport-session timeouts and handshake failures (`Transports`/`NTCP2`/`SSU2`), peer-database maintenance (`Profiling`/`NetDbReq`), per-stream retry mechanics (`Streaming` resends, statuses, missing remote LeaseSets), tunnel build-and-test churn (`Tunnels`/`Tunnel`/`TransitTunnel`/`TunnelMessage`), SAM per-stream teardown from bitcoind's own abandoned dials (read errors, failed naming lookups), lookups for departed peers (`Destination`/`LeaseSet`), and undecryptable garlic records (`Garlic`/`ElGamal`). Every pattern is anchored to one complete known message, so any line the list has never seen still passes, and each start logs `i2pd log filter active: N known-weather families` — the way to confirm filtering is engaged. Kept on purpose, because each is failure evidence rather than weather: everything about reseeding, binding, clock skew, and router status; `SAM: Accept error` and `SAM: I2P acceptor has been reset`, the router-side signature of a SAM bridge that stopped serving; and both LeaseSet-publication complaints — `Destination: Publish confirmation was not received` and `Streaming: LeaseSet was not confirmed` — whose persistence signals real inbound-reachability trouble. Surviving router lines carry an `[i2pd] ` prefix. Dropped lines are not retained anywhere, and a dying partial line is flushed after two seconds rather than lost, so the router's last words survive a crash.
+**The i2pd stream is filtered before it reaches the service log.** At `warn` a healthy router also narrates its routine network weather at ~25 lines a minute, burying bitcoind's roughly one line a minute. The daemon's stdout and stderr pass through `startos/i2pdLogFilter.ts`, which drops exactly the measured weather families: transport-session timeouts and handshake failures (`Transports`/`NTCP2`/`SSU2`), peer-database maintenance (`Profiling`/`NetDbReq`), per-stream retry mechanics (`Streaming` resends, statuses, missing remote LeaseSets), tunnel build-and-test churn (`Tunnels`/`Tunnel`/`TransitTunnel`/`TunnelMessage`), SAM per-stream teardown from bitcoind's own abandoned dials (read errors, failed naming lookups), lookups for departed peers (`Destination`/`LeaseSet`), undecryptable garlic records (`Garlic`/`ElGamal`), and i2pd 3.0's false `RouterInfo` warning for the required token. Authentication errors still pass. Every pattern is anchored to one complete known message, so any line the list has never seen still passes, and each start logs `i2pd log filter active: N known-weather families` — the way to confirm filtering is engaged. Kept on purpose, because each is failure evidence rather than weather: everything about reseeding, binding, clock skew, and router status; `SAM: Accept error` and `SAM: I2P acceptor has been reset`, the router-side signature of a SAM bridge that stopped serving; and both LeaseSet-publication complaints — `Destination: Publish confirmation was not received` and `Streaming: LeaseSet was not confirmed` — whose persistence signals real inbound-reachability trouble. Surviving router lines carry an `[i2pd] ` prefix. Dropped lines are not retained anywhere, and a dying partial line is flushed after two seconds rather than lost, so the router's last words survive a crash.
 
 **`tor` and `clearnet` cannot fail.** Each reports `disabled` when its transport is off or excluded by `onlynet`, and otherwise success, with the message distinguishing inbound-and-outbound (an address of that kind is published on the peer interface) from outbound-only. A node with no published address is healthy; it simply cannot receive connections.
 
@@ -333,7 +341,7 @@ The empty-network-database case is usually not an I2P fault. Reseeding resolves 
 7. **Shutdown is allowed five minutes** to flush the databases before SIGKILL.
 8. **The I2P router is emulated on riscv64**, which has no upstream i2pd image.
 9. **This flavor never enforces RDTS and does not mine or validate BLAKE2b proof-of-work.** It follows the same chain as Bitcoin Core; the RDTS flavor is a separate package and a separate chain, and no migration exists in either direction. Switching from Bitcoin Core or Bitcoin Knots (pre-RDTS) keeps the synced chain; switching back is possible only to Bitcoin Core 32.x.
-10. **Every Wallet action disappears when `disablewallet` is on**, and all of them require the service to be running.
+10. **Every Wallet action requires confirmed wallet RPC availability in the current run.**
 11. **This repo is one flavor.** Only `#knotssha` is published from it.
 
 ---
@@ -385,15 +393,15 @@ actions:
   - runtime-info
   - autoconfig # hidden; driven by dependents
   - generate-rpc-dependent # hidden; driven by dependents
-  - select-wallet # Wallet group; only-running, hidden when disablewallet
-  - get-balance # Wallet group; only-running, hidden when disablewallet
-  - get-address # Wallet group; only-running, hidden when disablewallet
-  - send-coin # Wallet group; only-running, hidden when disablewallet
-  - send-all-coin # Wallet group; only-running, hidden when disablewallet
-  - sign-message # Wallet group; only-running, hidden when disablewallet
-  - backup-wallet # Wallet group; only-running, hidden when disablewallet
-  - restore-wallet # Wallet group; only-running, hidden when disablewallet
-  - remove-wallet # Wallet group; only-running, hidden when disablewallet
+  - select-wallet # Wallet group; only-running, disabled without wallet RPCs
+  - get-balance # Wallet group; only-running, disabled without wallet RPCs
+  - get-address # Wallet group; only-running, disabled without wallet RPCs
+  - send-coin # Wallet group; only-running, disabled without wallet RPCs
+  - send-all-coin # Wallet group; only-running, disabled without wallet RPCs
+  - sign-message # Wallet group; only-running, disabled without wallet RPCs
+  - backup-wallet # Wallet group; only-running, disabled without wallet RPCs
+  - restore-wallet # Wallet group; only-running, disabled without wallet RPCs
+  - remove-wallet # Wallet group; only-running, disabled without wallet RPCs
   - prioritise-transaction # only-running
 tasks:
   - { action: assumeutxo, severity: important }

@@ -42,7 +42,7 @@ The JSON-RPC API listens on port 8332. The **RPC Interface** is where wallets, i
 Four configuration actions cover the full set of editable `bitcoin.conf` values, grouped to be navigable:
 
 - **Mempool Settings** — Knots' policy controls (OP_RETURN limits, parasite/token filters, replacement rules, ancestor/descendant limits, dust relay fee, etc.) plus standard mempool sizing.
-- **Peer Settings** — `onlynet`, BIP324 v2 transport, private broadcast, I2P SAM proxy on/off, manual peers, max connections.
+- **Peer Settings** — `onlynet`, BIP324 v2 transport, private broadcast, I2P SAM proxy on/off, manual peers, max connections. **Connect** turns off automatic outbound connections even if its list is empty. Saving an existing Connect configuration keeps any `addnode` entries written by hand in `bitcoin.conf`.
 - **RPC Settings** — RPC threads, work queue, server timeout, and the maximum number of RPC connections (64 by default; raise it if services that use Bitcoin stall).
 - **Other Settings** — ZMQ, txindex, block templates, the block weight reserved for a mining service's coinbase, coinstats index, block filters (BIP158/157), pruning, dbcache, wallet master switches, NAT-PMP, max upload target, and more.
 
@@ -59,7 +59,7 @@ The update reattaches existing peer addresses to the current peer interface thro
 
 ### Wallet (on-node wallets)
 
-When wallets are not disabled, the node ships with a basic wallet toolkit you can drive from actions:
+These actions become available once the running node confirms wallet RPCs are enabled:
 
 - **Select Wallet** — choose which wallet the other Wallet actions operate on. It defaults to `coin`, and the dropdown also lists wallets created by dependent services such as BTCPay Server/NBXplorer (including bitcoind's unnamed default wallet).
 - **Get Address**, **Get Balance**, **Send Coins**, **Send All Coins**, **Sign Message**. A sent transaction can't be reversed, so check the address and amount before you submit.
@@ -80,7 +80,7 @@ Every action above acts on the currently selected wallet, so if you run more tha
 
 ### Advanced
 
-- **Download UTXO Snapshot (assumeutxo)** — fast-sync from a recent UTXO snapshot; available while running, hidden once fully synced. The URL must be a direct `https://` link to a `.dat` snapshot file, and the download needs 11 GiB of free disk space. Bitcoin reaches the tip quickly, then downloads and validates the older blocks in the background; the **Background Validation** health check tracks that, and services that read the whole chain, such as Electrum servers, can't index until it finishes. Not offered on a pruned node with the block filter or coin stats index on (a Bitcoin Core 32.1 bug stops the node at the end of background validation).
+- **Download UTXO Snapshot (assumeutxo)** — fast-sync from a recent UTXO snapshot; available while running, hidden once fully synced. The URL must be a direct `https://` link to a `.dat` snapshot file, and the download needs 11 GiB of free disk space. Bitcoin reaches the tip quickly, then downloads and validates the older blocks in the background; the **Background Validation** health check tracks that, and services that read the whole chain, such as Electrum servers, can't index until it finishes. The action waits for the running node to confirm its pruning and index settings. It is not offered on a pruned node with the block filter or coin stats index on (a Bitcoin Core 32.1 bug stops the node at the end of background validation).
 - **Runtime Information** — connection count, block height, sync progress, soft-fork status, and (when enabled) the IPC socket path.
 - **Enable IPC** — toggle the experimental multiprocess IPC socket. Toggling switches the running binary and the action restarts Bitcoin to apply the change; leave it off unless an integration you're using calls for it.
 

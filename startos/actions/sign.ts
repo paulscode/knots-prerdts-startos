@@ -1,10 +1,10 @@
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import { sdk } from '../sdk'
 import {
   ensureWalletLoaded,
   getSelectedWallet,
   rootDir,
   rpcArgs,
+  walletVisibility,
 } from '../utils'
 import { i18n } from '../i18n'
 
@@ -39,17 +39,13 @@ export const signMessage = sdk.Action.withInput(
 
   // metadata
   async ({ effects }) => {
-    const conf = (await bitcoinConfFile.read().const(effects))!
-
     return {
       name: i18n('Sign Message'),
       description: i18n('Sign a message with one of your Bitcoin addresses.'),
       warning: null,
       allowedStatuses: 'only-running',
       group: i18n('Wallet'),
-      visibility: !conf?.raw?.disablewallet
-        ? 'enabled'
-        : { disabled: i18n('Wallet is disabled') },
+      visibility: await walletVisibility(effects),
     }
   },
 
@@ -72,7 +68,7 @@ export const signMessage = sdk.Action.withInput(
       { imageId: 'bitcoind' },
       sdk.Mounts.of()
         .mountVolume({
-          volumeId: 'main',
+          volume: sdk.volumes.main,
           subpath: null,
           mountpoint: rootDir,
           readonly: false,

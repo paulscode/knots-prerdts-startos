@@ -1,23 +1,18 @@
 import { sdk } from '../sdk'
-import { bitcoinCliArgs, bitcoinMounts, rootDir } from '../utils'
+import {
+  bitcoinMounts,
+  GetBlockchainInfo,
+  localBitcoinCliArgs,
+  rootDir,
+} from '../utils'
 import * as fs from 'fs/promises'
 import { SubContainer } from '@start9labs/start-sdk'
 import { manifest } from '../manifest'
 import { storeJson } from '../fileModels/store.json'
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
-import { snapshotBlockedByIndex } from '../snapshotGuard'
+import { snapshotBlockReason, snapshotBlockedOnNode } from '../snapshotGuard'
 import { i18n } from '../i18n'
 
-// Compile-time tie between the guard and the real form shape (a top-level blockfilterindex key once made the guard
-// miss pruned + block filter index): tsc fails here if bitcoinConfFile.read() stops carrying these keys. Never called.
-export const _snapshotGuardKeys = async () => {
-  const c = await bitcoinConfFile.read().once()
-  return c && [c.prune, c.coinstatsindex, c.blockfilters?.blockfilterindex]
-}
 const { Value } = sdk
-
-const snapshotBlockedMsg =
-  'Not available on a pruned node with the block filter or coin stats index on: the node would stop when background validation finishes (Bitcoin Core 32.1 bug #36939). Turn the index off first, or sync without a snapshot.'
 
 export const snapshotTempFile = `/tmp/snap/snapshot`
 const block_840_000 =
@@ -25,6 +20,17 @@ const block_840_000 =
 // The largest snapshot this Core accepts is height 880,000's, at 10,449,923,529 bytes.
 const maxSnapshotBytes = 11 * 1024 ** 3
 const downloadAttempts = 6
+
+const assertSnapshotAllowed = async (subc: SubContainer<typeof manifest>) => {
+  const rpc = async <T>(method: string): Promise<T> => {
+    const { stdout } = await subc.execFail([...localBitcoinCliArgs(), method])
+    return JSON.parse(String(stdout)) as T
+  }
+  const { pruned } = await rpc<GetBlockchainInfo>('getblockchaininfo')
+  const indexes = await rpc<Record<string, unknown>>('getindexinfo')
+  const reason = snapshotBlockReason(snapshotBlockedOnNode(pruned, indexes))
+  if (reason) throw new Error(i18n(reason))
+}
 
 let assumeutxoSubc: SubContainer<typeof manifest> | null = null
 let assumeutxoPromise: Promise<void> | null = null
@@ -54,12 +60,14 @@ export const assumeutxo = sdk.Action.withInput(
   // metadata
   async ({ effects }) => {
     retriggerActionMetadata = effects.constRetry
-    const { snapshotInUse, fullySynced } = (await storeJson
-      .read()
-      .const(effects)) || {
-      snapshotInUse: false,
-      fullySynced: false,
-    }
+    const state = await storeJson
+      .read(({ snapshotInUse, fullySynced, snapshotBlockedByNode }) => ({
+        snapshotInUse,
+        fullySynced,
+        snapshotBlockedByNode,
+      }))
+      .const(effects)
+    const reason = snapshotBlockReason(state?.snapshotBlockedByNode ?? null)
     return {
       name: i18n('Download UTXO Snapshot (assumeutxo)'),
       description: i18n(
@@ -72,14 +80,12 @@ export const assumeutxo = sdk.Action.withInput(
       group: null,
       visibility: assumeutxoPromise
         ? { disabled: i18n('Download in progress...') }
-        : snapshotInUse
+        : state?.snapshotInUse
           ? { disabled: i18n('Snapshot in use') }
-          : fullySynced
+          : state?.fullySynced
             ? 'hidden'
-            : snapshotBlockedByIndex(
-                  await bitcoinConfFile.read().const(effects),
-                )
-              ? { disabled: i18n(snapshotBlockedMsg) }
+            : reason
+              ? { disabled: i18n(reason) }
               : 'enabled',
     }
   },
@@ -92,20 +98,26 @@ export const assumeutxo = sdk.Action.withInput(
   async ({ effects, input }) => {
     if (assumeutxoSubc || assumeutxoPromise)
       throw new Error('already in progress')
-    if (snapshotBlockedByIndex(await bitcoinConfFile.read().once()))
-      throw new Error(i18n(snapshotBlockedMsg))
 
     assumeutxoSubc = await sdk.SubContainer.eager(
       effects,
       { imageId: 'bitcoind' },
       bitcoinMounts.mountVolume({
-        volumeId: 'main',
+        volume: sdk.volumes.main,
         subpath: 'tmp',
         mountpoint: '/tmp',
         readonly: false,
       }),
       'assumeutxo',
     )
+
+    try {
+      await assertSnapshotAllowed(assumeutxoSubc)
+    } catch (e) {
+      await assumeutxoSubc.destroy().catch(console.error)
+      assumeutxoSubc = null
+      throw e
+    }
 
     assumeutxoPromise = (async () => {
       const rootfs = await assumeutxoSubc.rootfs
@@ -172,7 +184,7 @@ export const assumeutxo = sdk.Action.withInput(
         const headersDeadline = Date.now() + 6 * 60 * 60 * 1000
         do {
           const getBlockHeaderRes = await assumeutxoSubc.exec([
-            ...bitcoinCliArgs(),
+            ...localBitcoinCliArgs(),
             'getblockheader',
             block_840_000,
           ])
@@ -187,9 +199,10 @@ export const assumeutxo = sdk.Action.withInput(
           break
         } while (true)
 
+        await assertSnapshotAllowed(assumeutxoSubc)
         await assumeutxoSubc.execFail(
           [
-            ...bitcoinCliArgs(),
+            ...localBitcoinCliArgs(),
             '-rpcclienttimeout=0',
             'loadtxoutset',
             `${rootDir}/${snapshotTempFile}`,
@@ -213,7 +226,7 @@ export const assumeutxo = sdk.Action.withInput(
         await fs
           .rm(`${rootfs}/tmp/snap`, { recursive: true, force: true })
           .catch(console.error)
-        await assumeutxoSubc.destroy()
+        await assumeutxoSubc.destroy().catch(console.error)
         assumeutxoSubc = null
         assumeutxoPromise = null
         retriggerActionMetadata?.()

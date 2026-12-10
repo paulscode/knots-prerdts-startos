@@ -184,7 +184,7 @@ const dict = {
   'Connect Peer': 1245,
   Connect: 1246,
   'Connect Nodes': 1247,
-  'Add addresses of nodes for Bitcoin to EXCLUSIVELY connect to.': 1248,
+  'Node addresses. The list can be empty.': 1248,
   "Must be either a domain name, or an IPv4 or IPv6 address. Be sure to include the port number, but do not include protocol scheme (eg 'http://').": 1249,
   'Add Node': 1250,
   'Add Nodes': 1251,
@@ -447,7 +447,7 @@ const dict = {
   'Reduce bandwidth by not relaying transactions. Blocks will still be downloaded and validated normally. Disables the mempool, wallet transaction broadcasting, and fee estimation.': 2913,
   Default: 2914,
 
-  '- Add Node: connect to these nodes in addition to the peers Bitcoin finds itself.\n- Connect: connect only to these nodes. Bitcoin makes no other outbound connections.': 3105,
+  '- Add Node: connect to these nodes in addition to the peers Bitcoin finds itself.\n- Connect: disable automatic outbound connections. Saving an existing Connect configuration keeps any hand-written addnode entries in bitcoin.conf.': 3105,
   'Bitcoin forgets the peers it has learned and finds new ones when it next starts, so connecting may take longer.': 3106,
   'Replaces any earlier backup of wallet ${wallet} with a copy of the wallet as it is now.': 3107,
   'Recreates wallet ${wallet} from its backup file and loads it. Bitcoin refuses if that wallet still exists.': 3108,
@@ -469,8 +469,6 @@ const dict = {
   'Background Validation': 3124,
   'Every block is validated': 3125,
   'Validating historical blocks: ${percentage}%': 3126,
-  'Bitcoin did not answer this check within a minute': 3127,
-  'The I2P router did not answer within a minute': 3128,
   'Not available on a pruned node with the block filter or coin stats index on: the node would stop when background validation finishes (Bitcoin Core 32.1 bug #36939). Turn the index off first, or sync without a snapshot.': 3129,
 
   // actions/sendcoin.ts, actions/sendallcoin.ts, utils.ts (wallet sends)

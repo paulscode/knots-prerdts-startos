@@ -1,13 +1,15 @@
 import { T } from '@start9labs/start-sdk'
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import { storeJson } from '../fileModels/store.json'
 import { sdk } from '../sdk'
 import {
   bitcoinMounts,
   defaultWalletName,
   getSelectedWallet,
-  rpcArgs,
+  listWalletsArgs,
+  localBitcoinCliArgs,
+  parseWalletList,
   walletLabel,
+  walletVisibility,
 } from '../utils'
 import { i18n } from '../i18n'
 
@@ -36,19 +38,14 @@ async function listAllWallets(effects: T.Effects): Promise<string[]> {
     async (subc) => {
       const names = new Set<string>()
 
-      const loadedRes = await subc.exec([
-        'bitcoin-cli',
-        ...rpcArgs(),
-        'listwallets',
-      ])
+      const loadedRes = await subc.exec(listWalletsArgs())
       try {
-        for (const w of JSON.parse(String(loadedRes.stdout)))
-          names.add(String(w))
+        for (const wallet of parseWalletList(loadedRes.stdout))
+          names.add(wallet)
       } catch {}
 
       const onDiskRes = await subc.exec([
-        'bitcoin-cli',
-        ...rpcArgs(),
+        ...localBitcoinCliArgs(),
         'listwalletdir',
       ])
       try {
@@ -95,7 +92,6 @@ export const selectWallet = sdk.Action.withInput(
 
   // metadata
   async ({ effects }) => {
-    const conf = (await bitcoinConfFile.read().const(effects))!
     const selected = await getSelectedWallet(effects)
 
     return {
@@ -107,9 +103,7 @@ export const selectWallet = sdk.Action.withInput(
       warning: null,
       allowedStatuses: 'only-running',
       group: i18n('Wallet'),
-      visibility: !conf?.raw?.disablewallet
-        ? 'enabled'
-        : { disabled: i18n('Wallet is disabled') },
+      visibility: await walletVisibility(effects),
     }
   },
 
@@ -133,7 +127,8 @@ export const selectWallet = sdk.Action.withInput(
       bitcoinMounts,
       'select-wallet',
       async (subc) => {
-        await subc.exec(['bitcoin-cli', ...rpcArgs(), 'loadwallet', wallet])
+        await subc.execFail(listWalletsArgs())
+        await subc.exec([...localBitcoinCliArgs(), 'loadwallet', wallet])
       },
     )
 

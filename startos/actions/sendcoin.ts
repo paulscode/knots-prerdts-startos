@@ -1,4 +1,3 @@
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import { sdk } from '../sdk'
 import {
   assertNonemptyWalletSendFee,
@@ -8,6 +7,7 @@ import {
   rpcArgs,
   walletLabel,
   walletSendFee,
+  walletVisibility,
 } from '../utils'
 import { i18n } from '../i18n'
 
@@ -49,8 +49,6 @@ export const sendCoin = sdk.Action.withInput(
 
   // metadata
   async ({ effects }) => {
-    const conf = (await bitcoinConfFile.read().const(effects))!
-
     return {
       name: i18n('Send Coins'),
       description: i18n('Send coins to a Bitcoin address.'),
@@ -60,9 +58,7 @@ export const sendCoin = sdk.Action.withInput(
       ),
       allowedStatuses: 'only-running',
       group: i18n('Wallet'),
-      visibility: !conf?.raw?.disablewallet
-        ? 'enabled'
-        : { disabled: i18n('Wallet is disabled') },
+      visibility: await walletVisibility(effects),
     }
   },
 
@@ -93,7 +89,7 @@ export const sendCoin = sdk.Action.withInput(
       { imageId: 'bitcoind' },
       sdk.Mounts.of()
         .mountVolume({
-          volumeId: 'main',
+          volume: sdk.volumes.main,
           subpath: null,
           mountpoint: rootDir,
           readonly: false,

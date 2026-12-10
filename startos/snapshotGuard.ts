@@ -1,20 +1,28 @@
-/**
- * Bitcoin Core 32.1 bug (bitcoin/bitcoin#36939, also in Knots SHA256 32.1): a PRUNED node running blockfilterindex or
- * coinstatsindex that loads a UTXO snapshot dies when background validation finishes (the index's saved position
- * stays behind while pruning deletes the blocks it needs). Until that is fixed upstream, the snapshot action is not
- * offered in that combination. Pure function so test/ can cover it without the SDK.
- */
-// Shape of bitcoinConfFile.read(): the FORM, not the raw file. In the form the block filter index sits at
-// blockfilters.blockfilterindex (fileToForm in fileModels/bitcoin.conf.ts); prune and coinstatsindex are top-level.
-export type SnapshotConf = {
-  prune?: number | null
-  coinstatsindex?: boolean | null
-  blockfilters?: { blockfilterindex?: boolean | null } | null
+/** Null without confirmed pruning and index state. Blocks the combination in bitcoin/bitcoin#36939. */
+export function snapshotBlockedOnNode(
+  pruned: unknown,
+  indexes: unknown,
+): boolean | null {
+  if (
+    typeof pruned !== 'boolean' ||
+    typeof indexes !== 'object' ||
+    indexes === null ||
+    Array.isArray(indexes)
+  )
+    return null
+  return (
+    pruned &&
+    Object.keys(indexes).some(
+      (name) =>
+        name === 'coinstatsindex' || name.endsWith(' block filter index'),
+    )
+  )
 }
 
-export const snapshotBlockedByIndex = (
-  conf: SnapshotConf | null | undefined,
-): boolean =>
-  !!conf &&
-  !!conf.prune &&
-  (!!conf.blockfilters?.blockfilterindex || !!conf.coinstatsindex)
+/** Null when pruning and enabled indexes permit snapshot loading. */
+export const snapshotBlockReason = (blocked: boolean | null) =>
+  blocked === null
+    ? ('The Bitcoin RPC Interface is not ready' as const)
+    : blocked
+      ? ('Not available on a pruned node with the block filter or coin stats index on: the node would stop when background validation finishes (Bitcoin Core 32.1 bug #36939). Turn the index off first, or sync without a snapshot.' as const)
+      : null
