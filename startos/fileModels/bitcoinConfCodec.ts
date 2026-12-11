@@ -21,6 +21,9 @@ function legacyUint32(value: string): string {
   return BigInt.asUintN(UINT32_BITS, legacyInt64(value)).toString()
 }
 
+// The node's integer reading of a config value.
+export const configInteger = (value: string) => Number(legacyInt64(value))
+
 // The node's boolean reading of a config value.
 export const configFlag = (value: string) =>
   value === '' || legacyInt64(value) !== 0n
@@ -62,21 +65,21 @@ export function fromBitcoinConf(
     const key = trimConfig(entry.slice(0, eq))
     const value = trimConfig(entry.slice(eq + 1))
     const name = key.startsWith('no') ? key.slice(2) : key
-    if (entries === conf && (name === 'connect' || scalars.has(name))) {
-      // The node treats double negation as the literal value "1".
-      const setting = name === key ? value : !configFlag(value)
-      const values = settings.get(name) ?? []
-      if (setting === false) values.length = 0
-      else values.push(setting)
-      settings.set(name, values)
-      continue
-    }
     const { option } = scopedOption(key, section)
     const normalized = uint32Options.has(option)
       ? legacyUint32(value)
       : option === 'limitclustersize' && comment.join('#') === AUTO_CLUSTER_SIZE
         ? NO_CLUSTER_SIZE_LIMIT
         : value
+    if (entries === conf && (name === 'connect' || scalars.has(name))) {
+      // A double negation supplies a boolean to the option's decoder.
+      const setting = name === key ? normalized : !configFlag(value)
+      const values = settings.get(name) ?? []
+      if (setting === false) values.length = 0
+      else values.push(setting)
+      settings.set(name, values)
+      continue
+    }
     entries[key] = Object.hasOwn(entries, key)
       ? [entries[key], normalized].flat()
       : normalized

@@ -106,6 +106,7 @@ export const current = VersionInfo.of({
 - Stopping Bitcoin no longer waits for a health check to finish.
 - An empty Connect list in Peer Settings turns off automatic outbound connections.
 - The built-in I2P router now uses i2pd 3.0.
+- When a number setting appears more than once in bitcoin.conf, the configuration actions now show and keep the value Bitcoin uses.
 
 [Full release notes](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     es_ES: `Bitcoin Knots SHA256 32.1: los controles de política de retransmisión y minería de Bitcoin Knots, con los valores predeterminados de Knots, sobre Bitcoin Core 32.1. Sigue la misma cadena que Bitcoin Core.
@@ -125,6 +126,7 @@ export const current = VersionInfo.of({
 - Al detener Bitcoin ya no se espera a que termine una comprobación de estado en curso.
 - Una lista vacía en el modo Conectar de los ajustes de pares desactiva las conexiones salientes automáticas.
 - El enrutador I2P integrado ahora usa i2pd 3.0.
+- Cuando un ajuste numérico aparece más de una vez en bitcoin.conf, las acciones de configuración ahora muestran y conservan el valor que usa Bitcoin.
 
 [Notas completas de la versión](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     de_DE: `Bitcoin Knots SHA256 32.1: die Richtlinien für Weiterleitung und Mining von Bitcoin Knots, mit den Standardwerten von Knots, auf Bitcoin Core 32.1. Es folgt derselben Chain wie Bitcoin Core.
@@ -144,6 +146,7 @@ export const current = VersionInfo.of({
 - Beim Stoppen wartet Bitcoin nicht mehr auf den Abschluss einer laufenden Zustandsprüfung.
 - Eine leere Liste im Modus Verbinden deaktiviert automatische ausgehende Verbindungen.
 - Der integrierte I2P-Router verwendet jetzt i2pd 3.0.
+- Wenn eine numerische Einstellung mehrfach in bitcoin.conf steht, zeigen und behalten die Konfigurationsaktionen jetzt den Wert, den Bitcoin verwendet.
 
 [Vollständige Versionshinweise](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     pl_PL: `Bitcoin Knots SHA256 32.1: ustawienia zasad przekazywania i kopania z Bitcoin Knots, z domyślnymi wartościami Knots, na Bitcoin Core 32.1. Podąża za tym samym łańcuchem co Bitcoin Core.
@@ -163,6 +166,7 @@ export const current = VersionInfo.of({
 - Zatrzymanie Bitcoina nie czeka już na zakończenie trwającej kontroli stanu.
 - Pusta lista w trybie Połącz wyłącza automatyczne połączenia wychodzące.
 - Wbudowany router I2P korzysta teraz z i2pd 3.0.
+- Gdy ustawienie liczbowe występuje w bitcoin.conf więcej niż raz, akcje konfiguracji pokazują i zachowują teraz wartość, której używa Bitcoin.
 
 [Pełne informacje o wydaniu](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     fr_FR: `Bitcoin Knots SHA256 32.1 : les réglages de politique de relais et de minage de Bitcoin Knots, avec les valeurs par défaut de Knots, sur Bitcoin Core 32.1. Il suit la même chaîne que Bitcoin Core.
@@ -182,6 +186,7 @@ export const current = VersionInfo.of({
 - L'arrêt de Bitcoin n'attend plus la fin d'un contrôle d'état en cours.
 - Une liste vide en mode Connecter désactive les connexions sortantes automatiques.
 - Le routeur I2P intégré utilise désormais i2pd 3.0.
+- Lorsqu’un réglage numérique apparaît plusieurs fois dans bitcoin.conf, les actions de configuration affichent et conservent désormais la valeur utilisée par Bitcoin.
 
 [Notes de version complètes](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
   },
