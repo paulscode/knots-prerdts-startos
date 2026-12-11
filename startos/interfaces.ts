@@ -11,26 +11,26 @@ import {
   peerPortInternal,
   peerPortLocal,
   peerPortLocalExternal,
-  rpcPortExternal,
-  rpcPortLocalExternal,
-  zmqPortBlockExternal,
-  zmqPortTransactionExternal,
+  peerPortOnion,
+  peerPortOnionExternal,
   rpcHostId,
   rpcInterfaceId,
   rpcLocalHostId,
   rpcPort,
+  rpcPortExternal,
   rpcPortLocal,
-  zmqBlockInterfaceId,
+  rpcPortLocalExternal,
   zmqHostId,
-  zmqTxInterfaceId,
   zmqPortBlock,
+  zmqPortBlockExternal,
   zmqPortTransaction,
+  zmqPortTransactionExternal,
 } from './utils'
 import { i18n } from './i18n'
 
 export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
-  // Only the ZMQ and I2P exports read this file, so RPC and peer must not
-  // vanish with it, and an absent conf is a gap rather than a removal.
+  // Only the ZMQ binding and the I2P export read this file, so RPC and peer
+  // must not vanish with it, and an absent conf is a gap rather than a removal.
   const bitcoinConf = await bitcoinConfFile
     .read(
       (conf) => conf,
@@ -65,6 +65,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
   // lo/lxcbr0 and never reaches the LAN or Tor.
   await sdk.MultiHost.of(effects, rpcLocalHostId).bindPort(rpcPortLocal, {
     protocol: null,
+    transport: 'tcp',
     preferredExternalPort: rpcPortLocalExternal,
     addSsl: null,
     secure: { ssl: false },
@@ -72,8 +73,17 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
 
   // Peer
   const peerMulti = sdk.MultiHost.of(effects, peerHostId)
+  // Onion peers' port. No exported interface: off the LAN, though every service on the bridge reaches it.
+  await peerMulti.bindPort(peerPortOnion, {
+    protocol: null,
+    transport: 'tcp',
+    preferredExternalPort: peerPortOnionExternal,
+    addSsl: null,
+    secure: { ssl: false },
+  })
   const peerMultiOrigin = await peerMulti.bindPort(peerPortInternal, {
     protocol: null,
+    transport: 'tcp',
     preferredExternalPort: peerPortExternal,
     addSsl: null,
     secure: { ssl: false },
@@ -103,58 +113,30 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
   // the permissions and keeps arriving on `peer`'s plain `bind`.
   await sdk.MultiHost.of(effects, peerLocalHostId).bindPort(peerPortLocal, {
     protocol: null,
+    transport: 'tcp',
     preferredExternalPort: peerPortLocalExternal,
     addSsl: null,
     secure: { ssl: false },
   })
 
-  // ZMQ (conditional). Block (28332) and transaction (28333) are exposed as
-  // separate interfaces so a dependent (e.g. LND) can resolve each one's bridge
-  // address independently — bitcoind publishes the two on distinct ports.
+  // ZMQ (conditional). Bridge-only, like `rpc-local` and `peer-local`: the
+  // topics are unauthenticated and carry the node's own transactions, so no
+  // interface is exported and the ports never reach the LAN. Dependents
+  // resolve each port with getBridgeAddress by host id and internal port.
   if (bitcoinConf?.zmqEnabled) {
     const zmqMulti = sdk.MultiHost.of(effects, zmqHostId)
-
-    const zmqBlockOrigin = await zmqMulti.bindPort(zmqPortBlock, {
-      preferredExternalPort: zmqPortBlockExternal,
-      addSsl: null,
-      secure: { ssl: false },
-      protocol: null,
-    })
-    const zmqBlock = sdk.createInterface(effects, {
-      name: i18n('ZeroMQ Block'),
-      id: zmqBlockInterfaceId,
-      description: i18n(
-        'Streams real-time Bitcoin block notifications (hashes and raw data)',
-      ),
-      type: 'api',
-      masked: false,
-      schemeOverride: null,
-      username: null,
-      path: '',
-      query: {},
-    })
-    receipts.push(await zmqBlockOrigin.export([zmqBlock]))
-
-    const zmqTxOrigin = await zmqMulti.bindPort(zmqPortTransaction, {
-      preferredExternalPort: zmqPortTransactionExternal,
-      addSsl: null,
-      secure: { ssl: false },
-      protocol: null,
-    })
-    const zmqTx = sdk.createInterface(effects, {
-      name: i18n('ZeroMQ Transaction'),
-      id: zmqTxInterfaceId,
-      description: i18n(
-        'Streams real-time Bitcoin transaction notifications (hashes, raw data, and sequence)',
-      ),
-      type: 'api',
-      masked: false,
-      schemeOverride: null,
-      username: null,
-      path: '',
-      query: {},
-    })
-    receipts.push(await zmqTxOrigin.export([zmqTx]))
+    for (const [port, preferredExternalPort] of [
+      [zmqPortBlock, zmqPortBlockExternal],
+      [zmqPortTransaction, zmqPortTransactionExternal],
+    ]) {
+      await zmqMulti.bindPort(port, {
+        preferredExternalPort,
+        addSsl: null,
+        secure: { ssl: false },
+        protocol: null,
+        transport: 'tcp',
+      })
+    }
   }
 
   // I2P (conditional)

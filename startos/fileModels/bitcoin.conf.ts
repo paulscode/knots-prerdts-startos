@@ -1,18 +1,26 @@
 import { FileHelper, T, utils, z } from '@start9labs/start-sdk'
 import { statfs } from 'fs/promises'
 import { totalmem } from 'os'
+import { isDeepStrictEqual } from 'util'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
   i2PSamAddress,
   peerPortInternal,
   peerPortLocal,
+  peerPortOnionLoopback,
   rpcallowip,
   rpcbind,
   rpccookiefile,
   zmqBundle,
 } from '../utils'
-import { fromBitcoinConf, toBitcoinConf, UINT32_MAX } from './bitcoinConfCodec'
+import {
+  configFlag,
+  configInteger,
+  fromBitcoinConf,
+  toBitcoinConf,
+  UINT32_MAX,
+} from './bitcoinConfCodec'
 
 export { toBitcoinConf } from './bitcoinConfCodec'
 
@@ -29,22 +37,27 @@ const iniStringArray = z
   .optional()
   .catch(undefined)
 
-const iniNumber = z
-  .union([
-    z.array(z.string()).transform((a) => Number(a.at(-1))),
-    z.string().transform(Number),
-    z.number(),
-  ])
-  .pipe(z.number())
-  .optional()
-  .catch(undefined)
+const iniNumeric = (parse: (value: string) => number, doubleNegated = 1) =>
+  z
+    .union([
+      z.string().transform(parse),
+      // A negation reads as unset.
+      z.literal(true).transform(() => doubleNegated),
+      z.number(),
+    ])
+    .pipe(z.number())
+    .optional()
+    .catch(undefined)
 
-// The node honors the first occurrence of a scalar config option.
-const iniUint32 = z.preprocess((v) => (Array.isArray(v) ? v[0] : v), iniNumber)
+const iniNumber = iniNumeric(Number)
+const iniInteger = iniNumeric(configInteger)
+// A double negation represents one unit at the getter’s precision.
+const iniFixedPoint = (decimals: number) =>
+  iniNumeric(Number, 1 / 10 ** decimals)
 
 const iniBoolean = z
   .union([
-    z.string().transform((s) => !!Number(s)),
+    z.string().transform(configFlag),
     z.number().transform((n) => !!n),
     z.boolean(),
   ])
@@ -52,8 +65,83 @@ const iniBoolean = z
   .catch(undefined)
 
 export const minPrune = 550
+// Upstream's 16 lets one dependent's idle keep-alive connections lock out every other RPC client.
+export const defaultRpcMaxConnections = 64
 // Peer-local dependents must retain eviction capacity under Core's 50% relay quota.
 export const minConnections = 53
+const archivalPrune = 0
+const manualPrune = 1
+
+const coreScalarShape = {
+  persistmempool: iniBoolean,
+  mempoolfullrbf: iniBoolean,
+  datacarrier: iniBoolean,
+  permitbaremultisig: iniBoolean,
+  rejectparasites: iniBoolean,
+  rejecttokens: iniBoolean,
+  permitbarepubkey: iniBoolean,
+  acceptnonstddatacarrier: iniBoolean,
+  permitbareanchor: iniBoolean,
+  permitbaredatacarrier: iniBoolean,
+  acceptunknownwitness: iniBoolean,
+  v2transport: iniBoolean,
+  privatebroadcast: iniBoolean,
+  blocksonly: iniBoolean,
+  i2pacceptincoming: iniBoolean,
+  disablewallet: iniBoolean,
+  avoidpartialspends: iniBoolean,
+  coinstatsindex: iniBoolean,
+  txindex: iniBoolean,
+  peerbloomfilters: iniBoolean,
+  blockfilterindex: z
+    .union([
+      z.literal('basic'),
+      z.enum(['', '1', '0']).transform((value) => value !== '0'),
+      z.literal([0, 1]).transform(Boolean),
+      z.boolean(),
+    ])
+    .optional()
+    .catch(undefined),
+  peerblockfilters: iniBoolean,
+  natpmp: iniBoolean,
+  rpcservertimeout: iniInteger,
+  rpcthreads: iniInteger,
+  rpcworkqueue: iniInteger,
+  rpcmaxconnections: iniInteger,
+  maxmempool: iniInteger,
+  mempoolexpiry: iniInteger,
+  datacarriersize: iniInteger,
+  minrelaytxfee: iniNumber,
+  bytespersigop: iniInteger,
+  bytespersigopstrict: iniInteger,
+  limitancestorcount: iniInteger,
+  limitdescendantcount: iniInteger,
+  maxscriptsize: iniInteger,
+  datacarriercost: iniFixedPoint(2),
+  dustrelayfee: iniNumber,
+  maxtxlegacysigops: iniInteger,
+  minrelaycoinblocks: iniInteger,
+  minrelaymaturity: iniInteger,
+  discardfee: iniNumber,
+  dbcache: iniInteger,
+  dbbatchsize: iniInteger,
+  blockmaxsize: iniInteger,
+  blockmaxweight: iniInteger,
+  blockreconstructionextratxn: iniInteger,
+  blockreconstructionextratxnsize: iniFixedPoint(4),
+  softwareexpiry: iniInteger,
+  blockreservedweight: iniInteger,
+  maxuploadtarget: z.union([z.string().regex(/^\d+[kKmMgGtT]$/), iniNumber]),
+  maxconnections: iniInteger.transform((v) =>
+    v !== undefined && v < minConnections ? minConnections : v,
+  ),
+  // An archival prefill preserves a negation’s include precedence.
+  prune: iniInteger.transform((v = archivalPrune) =>
+    v > manualPrune && v < minPrune ? minPrune : v,
+  ),
+}
+
+const coreScalars: ReadonlySet<string> = new Set(Object.keys(coreScalarShape))
 
 const validNets = ['ipv4', 'ipv6', 'onion', 'i2p'] as const
 const onlyNetOption = z.enum(validNets)
@@ -69,56 +157,34 @@ export const shape = z.looseObject({
   rest: z.literal(true).catch(true),
   // Peers enforced
   listen: z.literal(true).catch(true),
-  // On, Knots announces the IP its peers see with the container's 58333 instead of the host's port.
+  // On, Core announces the IP its peers see with the container's 58333 instead of the host's 8333.
   discover: z.literal(false).catch(false),
   bind: z
     .tuple([
       z.literal(`0.0.0.0:${peerPortInternal}`),
       z.literal(`[::]:${peerPortInternal}`),
+      z.literal(`127.0.0.1:${peerPortOnionLoopback}=onion`),
     ])
-    .catch([`0.0.0.0:${peerPortInternal}`, `[::]:${peerPortInternal}`]),
+    .catch([
+      `0.0.0.0:${peerPortInternal}`,
+      `[::]:${peerPortInternal}`,
+      `127.0.0.1:${peerPortOnionLoopback}=onion`,
+    ]),
   whitebind: z
     .literal(`0.0.0.0:${peerPortLocal}`)
     .catch(`0.0.0.0:${peerPortLocal}`),
 
   // RPC
   rpcauth: iniStringArray,
-  rpcservertimeout: iniNumber,
-  rpcthreads: iniNumber,
-  rpcworkqueue: iniNumber,
   deprecatedrpc: z.literal('create_bdb').catch('create_bdb'),
 
   // Mempool
-  persistmempool: iniBoolean,
-  maxmempool: iniNumber,
-  mempoolexpiry: iniNumber,
-  mempoolfullrbf: iniBoolean,
-  datacarrier: iniBoolean,
-  datacarriersize: iniNumber,
-  permitbaremultisig: iniBoolean,
-  rejectparasites: iniBoolean,
-  rejecttokens: iniBoolean,
-  minrelaytxfee: iniNumber,
-  bytespersigop: iniUint32,
-  bytespersigopstrict: iniUint32,
-  limitancestorcount: iniNumber,
   // Removed in Core 31 (cluster mempool: -limitclustersize); the node ignores it, so it is not offered and a value on disk is dropped
   limitancestorsize: z.undefined().optional().catch(undefined),
-  limitdescendantcount: iniNumber,
   // Removed in Core 31 (cluster mempool: -limitclustersize); the node ignores it, so it is not offered and a value on disk is dropped
   limitdescendantsize: z.undefined().optional().catch(undefined),
-  permitbarepubkey: iniBoolean,
-  maxscriptsize: iniUint32,
-  datacarriercost: iniNumber,
-  acceptnonstddatacarrier: iniBoolean,
-  dustrelayfee: iniNumber,
-  permitephemeral: iniString,
-  permitbareanchor: iniBoolean,
-  permitbaredatacarrier: iniBoolean,
-  maxtxlegacysigops: iniNumber,
-  acceptunknownwitness: iniBoolean,
-  minrelaycoinblocks: iniNumber,
-  minrelaymaturity: iniNumber,
+  // Knots uses the first config-file value for repeated permitephemeral entries.
+  permitephemeral: iniStringArray.transform((values) => values?.[0]),
   mempoolreplacement: z
     .enum(['0', 'fee,optin', 'fee,-optin'])
     .optional()
@@ -135,27 +201,10 @@ export const shape = z.looseObject({
   onlynet: iniStringArray,
   externalip: iniStringArray,
   whitelist: iniStringArray,
-  v2transport: iniBoolean,
   connect: iniStringArray,
+  noconnect: z.enum(['0', '1']).optional().catch(undefined),
   addnode: iniStringArray,
-  maxconnections: z
-    .union([
-      z.array(z.string()).transform((a) => Number(a.at(-1))),
-      z.string().transform(Number),
-      z.number(),
-    ])
-    .pipe(z.number())
-    .transform((v) => (v < minConnections ? minConnections : v))
-    .optional()
-    .catch(undefined),
-  blocksonly: iniBoolean,
   i2psam: z.literal(i2PSamAddress).optional().catch(undefined),
-  i2pacceptincoming: iniBoolean,
-
-  // Wallet
-  disablewallet: iniBoolean,
-  avoidpartialspends: iniBoolean,
-  discardfee: iniNumber,
 
   // ZMQ
   zmqpubrawblock: iniString,
@@ -164,48 +213,16 @@ export const shape = z.looseObject({
   zmqpubhashtx: iniString,
   zmqpubsequence: iniString,
 
-  // Performance Tuning
-  dbcache: iniNumber,
-  dbbatchsize: iniNumber,
-
-  // Block Template & Reconstruction
-  blockmaxsize: iniNumber,
-  blockmaxweight: iniNumber,
-  blockreconstructionextratxn: iniNumber,
-  blockreconstructionextratxnsize: iniNumber,
-
   // Other
-  softwareexpiry: iniNumber,
-  blocknotify: iniString,
-  blockreservedweight: iniNumber,
-  prune: z
-    .union([
-      z.array(z.string()).transform((a) => Number(a.at(-1))),
-      z.string().transform(Number),
-      z.number(),
-    ])
-    .pipe(z.number())
-    .transform((v) => (v > 0 && v < minPrune ? minPrune : v))
-    .catch(0),
-  coinstatsindex: iniBoolean,
-  txindex: iniBoolean,
-  peerbloomfilters: iniBoolean,
-  blockfilterindex: z
-    .union([
-      z.literal('basic'),
-      z.union([
-        z.string().transform((s) => !!Number(s)),
-        z.number().transform((n) => !!n),
-        z.boolean(),
-      ]),
-    ])
-    .optional()
-    .catch(undefined),
-  peerblockfilters: iniBoolean,
-  natpmp: iniBoolean,
+  blocknotify: iniString.transform((value) => value || undefined),
   // Must-be-absent: this build logs "Ignoring unknown configuration value" for it on every start.
   consensusrules: z.undefined().optional().catch(undefined),
-  maxuploadtarget: iniNumber,
+  ...coreScalarShape,
+})
+
+const decimalFormat = new Intl.NumberFormat('en-US', {
+  useGrouping: false,
+  maximumSignificantDigits: 21,
 })
 
 function stringifyPrimitives(a: unknown): any {
@@ -218,11 +235,18 @@ function stringifyPrimitives(a: unknown): any {
     )
   } else if (typeof a === 'boolean') {
     return a ? 1 : 0
+  } else if (typeof a === 'number' && String(a).includes('e')) {
+    // The node rejects amounts written in exponent notation.
+    return decimalFormat.format(a)
   }
   return a
 }
 
 const { InputSpec, Value, Variants, List } = sdk
+
+// Form bounds restrict edits, not values already in bitcoin.conf.
+const configNumber = (spec: Parameters<typeof Value.number<false>>[0]) =>
+  Value.dynamicNumber(() => spec)
 
 export const diskUsage = utils.once(async () => {
   const { blocks, bsize } = await statfs('/')
@@ -273,7 +297,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     default: null,
     footnote: `${i18n('Default')}: true`,
   }),
-  maxmempool: Value.number({
+  maxmempool: configNumber({
     name: i18n('Max Mempool Size'),
     description: i18n('Keep the transaction memory pool below this size.'),
     required: false,
@@ -283,7 +307,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: 'MiB',
     footnote: `${i18n('Default')}: 300 MiB`,
   }),
-  mempoolexpiry: Value.number({
+  mempoolexpiry: configNumber({
     name: i18n('Mempool Expiration'),
     description: i18n(
       'Do not keep transactions in the mempool longer than this many hours.',
@@ -315,7 +339,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     default: null,
     footnote: `${i18n('Default')}: true`,
   }),
-  datacarriersize: Value.number({
+  datacarriersize: configNumber({
     name: i18n('Max OP_RETURN Size'),
     description: i18n('Maximum size of data in OP_RETURN outputs to relay'),
     required: false,
@@ -393,7 +417,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     default: null,
     patterns: [confValuePattern],
   }),
-  minrelaytxfee: Value.number({
+  minrelaytxfee: configNumber({
     name: i18n('Min Transaction Relay Fee'),
     description: i18n(
       'Fee rates (in BTC/kB) smaller than this are considered zero fee for relaying, mining and transaction creation',
@@ -405,7 +429,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: 'BTC/kvB',
     footnote: `${i18n('Default')}: 0.00001 BTC/kvB`,
   }),
-  bytespersigop: Value.number({
+  bytespersigop: configNumber({
     name: i18n('Bytes Per Sigop'),
     description: i18n(
       'Equivalent bytes per sigop in transactions for relay and mining',
@@ -418,7 +442,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: i18n('bytes'),
     footnote: `${i18n('Default')}: 20 bytes`,
   }),
-  bytespersigopstrict: Value.number({
+  bytespersigopstrict: configNumber({
     name: i18n('Bytes Per Sigop Strict'),
     description: i18n(
       'Minimum bytes per sigop in transactions we relay and mine',
@@ -431,7 +455,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: i18n('bytes'),
     footnote: `${i18n('Default')}: 20 bytes`,
   }),
-  maxtxlegacysigops: Value.number({
+  maxtxlegacysigops: configNumber({
     name: i18n('Max Legacy Sigops'),
     description: i18n(
       'Maximum number of legacy sigops allowed in transactions we relay and mine, as measured by BIP54',
@@ -442,7 +466,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     integer: true,
     footnote: `${i18n('Default')}: 2500`,
   }),
-  limitancestorcount: Value.number({
+  limitancestorcount: configNumber({
     name: i18n('Max Ancestor Count'),
     description: i18n(
       'Do not accept a transaction that has this many in-mempool ancestors or more.',
@@ -453,7 +477,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     integer: true,
     footnote: `${i18n('Default')}: 25`,
   }),
-  limitdescendantcount: Value.number({
+  limitdescendantcount: configNumber({
     name: i18n('Max Descendant Count'),
     description: i18n(
       'Do not accept a transaction if any of its ancestors would then have this many in-mempool descendants or more.',
@@ -470,7 +494,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     default: null,
     footnote: `${i18n('Default')}: false`,
   }),
-  maxscriptsize: Value.number({
+  maxscriptsize: configNumber({
     name: i18n('Max Script Size'),
     description: i18n('Maximum size of scripts we relay and mine, in bytes'),
     default: null,
@@ -481,7 +505,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: i18n('Bytes'),
     footnote: `${i18n('Default')}: 1650 Bytes`,
   }),
-  datacarriercost: Value.number({
+  datacarriercost: configNumber({
     name: i18n('Datacarrier Cost'),
     description: i18n(
       'Treat extra data in transactions as at least N vbytes per actual byte',
@@ -500,7 +524,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     default: null,
     footnote: `${i18n('Default')}: false`,
   }),
-  dustrelayfee: Value.number({
+  dustrelayfee: configNumber({
     name: i18n('Dust Relay Fee'),
     description: i18n(
       'Fee rate (in BTC/kvB) used to define dust, the value of an output such that it will cost more than its value in fees at this fee rate to spend it.',
@@ -520,7 +544,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     default: null,
     footnote: `${i18n('Default')}: false`,
   }),
-  minrelaycoinblocks: Value.number({
+  minrelaycoinblocks: configNumber({
     name: i18n('Min Relay Coin Blocks'),
     description: i18n(
       'Minimum coin blocks (measured in sat per block) that a transaction must be spending to be relayed',
@@ -530,7 +554,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     min: 0,
     integer: true,
   }),
-  minrelaymaturity: Value.number({
+  minrelaymaturity: configNumber({
     name: i18n('Min Relay Maturity'),
     description: i18n(
       'Minimum number of blocks that inputs must mature before being spent in transactions we relay',
@@ -547,7 +571,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
   // and a number in this form would be written to bitcoin.conf on every save,
   // pinning the node to whatever release the form was written for (it used to
   // say 1825593420, Knots 29.3's 2027-11-07).
-  softwareexpiry: Value.number({
+  softwareexpiry: configNumber({
     name: i18n('Software Expiry'),
     description: i18n(
       "Stop working after this POSIX timestamp. Leave empty for this release's built-in expiry; set 0 to disable.",
@@ -587,7 +611,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     ),
     patterns: [confValuePattern],
   }),
-  blockreservedweight: Value.number({
+  blockreservedweight: configNumber({
     name: i18n('Block Reserved Weight'),
     description: i18n(
       'Block weight that block templates leave free for the coinbase transaction. Mining software that builds a large coinbase, such as a pool paying many outputs, needs more than the default.',
@@ -606,7 +630,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
       description: i18n('Set limits for block size/weight'),
     },
     InputSpec.of({
-      blockmaxsize: Value.number({
+      blockmaxsize: configNumber({
         name: i18n('Max Block Size'),
         description: i18n('Maximum block size in bytes'),
         default: null,
@@ -617,7 +641,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
         units: i18n('Bytes'),
         footnote: `${i18n('Default')}: 300,000 Bytes`,
       }),
-      blockmaxweight: Value.number({
+      blockmaxweight: configNumber({
         name: i18n('Max Block Weight'),
         description: i18n('Maximum block weight in weight units (WU)'),
         default: null,
@@ -636,7 +660,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
       description: i18n('Settings for compact block reconstructions'),
     },
     InputSpec.of({
-      blockreconstructionextratxn: Value.number({
+      blockreconstructionextratxn: configNumber({
         name: i18n('Block Reconstruction Extra TXN'),
         description: i18n(
           'Extra transactions to keep in memory for compact block reconstructions',
@@ -647,7 +671,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
         integer: true,
         footnote: `${i18n('Default')}: 32768`,
       }),
-      blockreconstructionextratxnsize: Value.number({
+      blockreconstructionextratxnsize: configNumber({
         name: i18n('Block Reconstruction Extra TXN Size'),
         description: i18n(
           'Upper limit of memory usage (in megabytes) for keeping extra transactions in memory for compact block reconstructions',
@@ -686,7 +710,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
         default: null,
         footnote: `${i18n('Default')}: false`,
       }),
-      discardfee: Value.number({
+      discardfee: configNumber({
         name: i18n('Discard Change Tolerance'),
         description: i18n(
           'The fee rate (in BTC/kB) that indicates your tolerance for discarding change by adding it to the fee.',
@@ -708,21 +732,22 @@ export const fullConfigSpec = sdk.InputSpec.of({
     return {
       name: i18n('Pruning'),
       description: i18n(
-        'Set the maximum size of the blockchain you wish to store on disk. Set to 0 to store the entire blockchain (full archival).',
+        'Set the maximum size of the blockchain to store on disk. On larger disks, 0 keeps all blocks and 1 enables manual pruning via RPC.',
       ),
       warning: i18n(
         'If your node is already pruned increasing this value will require re-syncing your node. Switching from a full archival node to pruned will disable txindex (if enabled)',
       ),
       placeholder: null,
-      required: false,
+      // Configuration actions must not disable pruning on small disks.
+      required: smallDisk,
       default: defaultPruneMib,
       integer: true,
       units: 'MiB',
-      min: smallDisk ? minPrune : 0,
+      min: smallDisk ? minPrune : archivalPrune,
       max: Math.floor((disk.total * 0.75) / (1024 * 1024)),
     }
   }),
-  dbcache: Value.number({
+  dbcache: configNumber({
     name: i18n('Database Cache'),
     description: i18n(
       'How much RAM to allocate for caching the TXO set. Higher values improve syncing performance, but may result in some re-work in the event of an ungraceful shutdown. 4-7GB is high enough to get most of the peformance benefit during IBD. Consider reducing this setting for lower resource devices (or a device with less available RAM)',
@@ -734,7 +759,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: 'MiB',
     footnote: `${i18n('Default')}: a quarter of RAM, at most 5120 MiB, set at install (bitcoind alone: 1024 MiB)`,
   }),
-  dbbatchsize: Value.number({
+  dbbatchsize: configNumber({
     name: i18n('Database Batch'),
     description: i18n(
       'Maximum database write batch size in bytes. Higher values will speed up the critical sections when the utxo set is written to disk from memory in big batches.',
@@ -792,7 +817,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     default: false,
     footnote: `${i18n('Default')}: true`,
   }),
-  maxuploadtarget: Value.number({
+  maxuploadtarget: configNumber({
     name: i18n('Max Upload Target'),
     description: i18n(
       "Tries to keep outbound traffic under the given target in MiB per 24h. Limit does not apply to peers with 'download' permission or blocks created within past week. 0 = no limit.",
@@ -827,10 +852,21 @@ export const fullConfigSpec = sdk.InputSpec.of({
     default: null,
     footnote: `${i18n('Default')}: true`,
   }),
+  privatebroadcast: Value.triState({
+    name: i18n('Private Broadcast'),
+    description: i18n(
+      'Broadcast transactions submitted via the sendrawtransaction RPC over a separate short-lived Tor or I2P connection each, hiding the originator IP from peers and unlinking multiple transactions from the same sender. Such transactions bypass your own mempool, so they do not appear in getrawmempool. Only affects sendrawtransaction; wallet sends are unaffected.',
+    ),
+    default: null,
+    footnote: `${i18n('Default')}: false`,
+    warning: i18n(
+      'Requires Tor or I2P to actually be reachable: I2P is enabled by default, while Tor requires the Tor service to be installed and running. While neither is reachable, transactions submitted this way are retried but never reach the network.',
+    ),
+  }),
   connectpeer: Value.union({
     name: i18n('Connect Peer'),
     description: i18n(
-      '- Add Node: connect to these nodes in addition to the peers Bitcoin finds itself.\n- Connect: connect only to these nodes. Bitcoin makes no other outbound connections.',
+      '- Add Node: connect to these nodes in addition to the peers Bitcoin finds itself.\n- Connect: disable automatic outbound connections. Saving an existing Connect configuration keeps any hand-written addnode entries in bitcoin.conf.',
     ),
     default: 'addnode',
     variants: Variants.of({
@@ -841,10 +877,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
             List.text(
               {
                 name: i18n('Connect Nodes'),
-                minLength: 1,
-                description: i18n(
-                  'Add addresses of nodes for Bitcoin to EXCLUSIVELY connect to.',
-                ),
+                description: i18n('Node addresses. The list can be empty.'),
               },
               {
                 patterns: [
@@ -892,7 +925,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
       },
     }),
   }),
-  maxconnections: Value.number({
+  maxconnections: configNumber({
     name: i18n('Maximum Connections'),
     description: i18n(
       'Set the maximum number of connections to maintain with peers. Bitcoin reserves 11 of these for its own outbound peers; the rest are inbound slots, shared between peers on the internet and services on this server that fetch blocks over P2P, such as Electrs. The minimum keeps enough of them free that one of those services can still claim a slot when the rest are taken. To reduce bandwidth, prefer Max Upload Target (Other Settings), whose limit does not apply to those services, or Blocks Only (Mempool Settings).',
@@ -913,7 +946,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
   }),
 
   // === RPC ===
-  rpcservertimeout: Value.number({
+  rpcservertimeout: configNumber({
     name: i18n('Rpc Server Timeout'),
     description: i18n(
       'Number of seconds after which an uncompleted RPC call will time out.',
@@ -926,7 +959,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: i18n('seconds'),
     footnote: `${i18n('Default')}: 30 seconds`,
   }),
-  rpcthreads: Value.number({
+  rpcthreads: configNumber({
     name: i18n('Threads'),
     description: i18n(
       'Set the number of threads for handling RPC calls. You may wish to increase this if you are making lots of calls via an integration.',
@@ -940,7 +973,7 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: null,
     footnote: `${i18n('Default')}: 16`,
   }),
-  rpcworkqueue: Value.number({
+  rpcworkqueue: configNumber({
     name: i18n('Work Queue'),
     description: i18n(
       'Set the depth of the work queue to service RPC calls. Determines how long the backlog of RPC requests can get before it just rejects new ones.',
@@ -954,7 +987,31 @@ export const fullConfigSpec = sdk.InputSpec.of({
     units: i18n('requests'),
     footnote: `${i18n('Default')}: 64 requests`,
   }),
+  rpcmaxconnections: configNumber({
+    name: i18n('Max RPC Connections'),
+    description: i18n(
+      'Set the maximum number of clients connected to the RPC and REST server at once. Services on this server that use Bitcoin, such as Electrs, each keep several connections open; once the limit is reached, every other client waits until one closes.',
+    ),
+    required: false,
+    default: null,
+    min: 16,
+    max: 1024,
+    integer: true,
+    units: i18n('connections'),
+    footnote: `${i18n('Default')}: ${defaultRpcMaxConnections}`,
+  }),
 })
+
+const connectZero = '0'
+
+// Knots reads a blank permitephemeral as true, which enables every option.
+const allEphemeral = 'anchor,send,dust'
+
+const nonEmptyPeers = (peers?: (string | undefined)[]) =>
+  peers?.filter((peer): peer is string => !!peer) ?? []
+
+const connectTargets = (peers?: (string | undefined)[]) =>
+  nonEmptyPeers(peers).filter((peer) => peer !== connectZero)
 
 function fileToForm(
   input: z.infer<typeof shape>,
@@ -1019,15 +1076,20 @@ function fileToForm(
     // Peers
     onlynet,
     v2transport,
-    connect,
-    addnode,
+    privatebroadcast,
     maxconnections,
     blocksonly,
     // RPC
     rpcservertimeout,
     rpcthreads,
     rpcworkqueue,
+    rpcmaxconnections,
   } = input
+
+  const connectMode = input.connect !== undefined
+  const peers = connectMode
+    ? connectTargets(input.connect)
+    : nonEmptyPeers(input.addnode)
 
   return {
     raw: input ?? {},
@@ -1046,7 +1108,7 @@ function fileToForm(
     mempoolreplacement: mempoolreplacement ?? 'default',
     mempooltruc: mempooltruc ?? 'default',
     permitbareanchor,
-    permitephemeral,
+    permitephemeral: permitephemeral === '' ? allEphemeral : permitephemeral,
     minrelaytxfee,
     bytespersigop,
     bytespersigopstrict,
@@ -1074,7 +1136,7 @@ function fileToForm(
     txindex,
     coinstatsindex,
     wallet: {
-      enable: !disablewallet,
+      enable: disablewallet === undefined ? null : !disablewallet,
       avoidpartialspends,
       discardfee,
     },
@@ -1092,12 +1154,15 @@ function fileToForm(
     dbcache: dbcache ?? null,
     dbbatchsize: dbbatchsize ?? null,
     blockfilters: {
-      blockfilterindex: blockfilterindex === 'basic',
+      // Omitted prefill selects the action's default.
+      blockfilterindex:
+        blockfilterindex === undefined ? null : !!blockfilterindex,
       peerblockfilters,
     },
     peerbloomfilters,
     natpmp,
-    maxuploadtarget,
+    maxuploadtarget:
+      typeof maxuploadtarget === 'number' ? maxuploadtarget : undefined,
 
     // Peers
     onlynet: onlynet
@@ -1109,15 +1174,10 @@ function fileToForm(
           )
       : undefined,
     v2transport,
+    privatebroadcast,
     connectpeer: {
-      selection:
-        connect !== undefined ? ('connect' as const) : ('addnode' as const),
-      value: {
-        peers:
-          connect !== undefined
-            ? [connect].flat().filter((x): x is string => x !== undefined)
-            : [addnode].flat().filter((x): x is string => x !== undefined),
-      },
+      selection: connectMode ? 'connect' : 'addnode',
+      value: { peers },
     },
     maxconnections,
     blocksonly,
@@ -1126,6 +1186,7 @@ function fileToForm(
     rpcservertimeout,
     rpcthreads,
     rpcworkqueue,
+    rpcmaxconnections,
   }
 }
 
@@ -1184,6 +1245,7 @@ function formToFile(
     maxuploadtarget,
     // Peers
     v2transport,
+    privatebroadcast,
     onlynet,
     connectpeer,
     maxconnections,
@@ -1192,6 +1254,7 @@ function formToFile(
     rpcservertimeout,
     rpcthreads,
     rpcworkqueue,
+    rpcmaxconnections,
   } = input
 
   // Networks the multiselect cannot represent — cjdns, or whatever bitcoind
@@ -1212,15 +1275,31 @@ function formToFile(
   const keepsI2p = !raw?.i2psam && selected.includes('i2p')
   const dropI2p = keepsI2p && withoutI2p.length > 0
   const onlynetOut = dropI2p ? withoutI2p : [...selected, ...unlisted]
+  const peers = nonEmptyPeers(connectpeer?.value?.peers)
+  const connect = connectpeer?.selection === 'connect' ? peers : undefined
+  const keepsDoubleNegative =
+    raw?.noconnect === '0' &&
+    isDeepStrictEqual(connect, connectTargets(raw.connect))
+  // Hand-written addnode entries stay beside a Connect list the file already had.
+  const addnode =
+    connectpeer?.selection === 'addnode'
+      ? peers
+      : connect && raw?.connect !== undefined
+        ? nonEmptyPeers(raw.addnode)
+        : undefined
 
   return {
     ...raw,
 
     // Enforced fields
-    rpccookiefile: '.cookie',
+    rpccookiefile,
     listen: true,
     discover: false,
-    bind: [`0.0.0.0:${peerPortInternal}`, `[::]:${peerPortInternal}`],
+    bind: [
+      `0.0.0.0:${peerPortInternal}`,
+      `[::]:${peerPortInternal}`,
+      `127.0.0.1:${peerPortOnionLoopback}=onion`,
+    ],
     whitebind: `0.0.0.0:${peerPortLocal}`,
     deprecatedrpc: 'create_bdb',
     rpcauth: raw?.rpcauth?.filter((a) => !!a) as string[] | undefined,
@@ -1270,19 +1349,23 @@ function formToFile(
 
     // Other
     softwareexpiry: softwareexpiry ?? undefined,
-    txindex: prune ? false : (txindex ?? undefined),
+    // Pruning requires an explicit txindex=0, not an overridable negation.
+    ...(prune
+      ? { txindex: false, notxindex: undefined }
+      : { txindex: txindex ?? undefined }),
     coinstatsindex: coinstatsindex ?? undefined,
     peerbloomfilters: peerbloomfilters ?? undefined,
     peerblockfilters: blockfilters?.peerblockfilters ?? undefined,
+    // All-types mode skips validation of later index names.
     blockfilterindex:
       blockfilters?.blockfilterindex == null
         ? undefined
         : blockfilters.blockfilterindex
-          ? 'basic'
+          ? raw?.blockfilterindex || 'basic'
           : false,
-    blocknotify: blocknotify || undefined,
+    blocknotify: blocknotify ?? undefined,
     blockreservedweight: blockreservedweight ?? undefined,
-    prune: prune ?? 0,
+    prune: prune ?? archivalPrune,
     dbcache: dbcache ?? undefined,
     dbbatchsize: dbbatchsize ?? undefined,
     // ZMQ
@@ -1306,27 +1389,34 @@ function formToFile(
     blockreconstructionextratxnsize:
       blockreconstruction?.blockreconstructionextratxnsize ?? undefined,
     natpmp: natpmp ?? undefined,
-    maxuploadtarget: maxuploadtarget ?? undefined,
+    // Preserve a suffixed upload target until the form supplies whole MiB.
+    maxuploadtarget:
+      maxuploadtarget ??
+      (typeof raw?.maxuploadtarget === 'string'
+        ? raw.maxuploadtarget
+        : undefined),
 
     // Peers
     v2transport: v2transport ?? undefined,
+    privatebroadcast: privatebroadcast ?? undefined,
     onlynet: onlynetOut.length ? onlynetOut : undefined,
     i2psam: keepsI2p && !dropI2p ? i2PSamAddress : raw?.i2psam,
     maxconnections: maxconnections ?? undefined,
     blocksonly: blocksonly ?? undefined,
-    connect:
-      connectpeer?.selection === 'connect'
-        ? (connectpeer.value?.peers?.filter((a) => !!a) as string[] | undefined)
+    connect: connect?.length ? connect : undefined,
+    // Older package revisions cannot read connect=0.
+    noconnect: keepsDoubleNegative
+      ? '0'
+      : connect?.length === 0
+        ? '1'
         : undefined,
-    addnode:
-      connectpeer?.selection === 'addnode'
-        ? (connectpeer.value?.peers?.filter((a) => !!a) as string[] | undefined)
-        : undefined,
+    addnode,
 
     // RPC
     rpcservertimeout: rpcservertimeout ?? undefined,
     rpcthreads: rpcthreads ?? undefined,
     rpcworkqueue: rpcworkqueue ?? undefined,
+    rpcmaxconnections: rpcmaxconnections ?? undefined,
   }
 }
 
@@ -1337,7 +1427,24 @@ export const bitcoinConfFile = FileHelper.string(
   },
   fullConfigSpec.partialValidator,
   {
-    onRead: (text: string) => fileToForm(shape.parse(fromBitcoinConf(text))),
-    onWrite: (form) => toBitcoinConf(stringifyPrimitives(formToFile(form))),
+    onRead: (text: string) =>
+      fileToForm(shape.parse(fromBitcoinConf(text, coreScalars))),
+    onWrite: (form) => {
+      const conf = formToFile(form)
+      for (const [name, schema] of Object.entries(coreScalarShape)) {
+        const negated = `no${name}`
+        if (conf[negated] !== '1') continue
+        // A later includeconf assignment can override a negation.
+        if (conf[name] === schema.parse(false)) delete conf[name]
+        else delete conf[negated]
+      }
+      if (
+        conf.rpcmaxconnections === undefined &&
+        conf.norpcmaxconnections === undefined
+      ) {
+        conf.rpcmaxconnections = defaultRpcMaxConnections
+      }
+      return toBitcoinConf(stringifyPrimitives(conf))
+    },
   },
 )

@@ -1,4 +1,3 @@
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import { sdk } from '../sdk'
 import {
   ensureWalletLoaded,
@@ -6,6 +5,7 @@ import {
   rootDir,
   rpcArgs,
   walletLabel,
+  walletVisibility,
 } from '../utils'
 import { i18n } from '../i18n'
 
@@ -15,17 +15,13 @@ export const getbalance = sdk.Action.withoutInput(
 
   // metadata
   async ({ effects }) => {
-    const conf = (await bitcoinConfFile.read().const(effects))!
-
     return {
       name: i18n('Get Balance'),
       description: i18n('Get the balance of your Bitcoin wallet.'),
       warning: null,
       allowedStatuses: 'only-running',
       group: i18n('Wallet'),
-      visibility: !conf?.raw?.disablewallet
-        ? 'enabled'
-        : { disabled: i18n('Wallet is disabled') },
+      visibility: await walletVisibility(effects),
     }
   },
 
@@ -40,7 +36,7 @@ export const getbalance = sdk.Action.withoutInput(
       { imageId: 'bitcoind' },
       sdk.Mounts.of()
         .mountVolume({
-          volumeId: 'main',
+          volume: sdk.volumes.main,
           subpath: null,
           mountpoint: rootDir,
           readonly: false,

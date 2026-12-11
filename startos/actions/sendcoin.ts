@@ -1,10 +1,13 @@
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import { sdk } from '../sdk'
 import {
+  assertNonemptyWalletSendFee,
   ensureWalletLoaded,
   getSelectedWallet,
   rootDir,
   rpcArgs,
+  walletLabel,
+  walletSendFee,
+  walletVisibility,
 } from '../utils'
 import { i18n } from '../i18n'
 
@@ -25,18 +28,19 @@ const inputSpec = InputSpec.of({
   })),
   amount: Value.dynamicText(async ({ effects }) => ({
     name: i18n('Amount'),
-    description: i18n('Amount of the transaction. (in BTC)'),
+    description: i18n('Amount to send, in BTC, with up to 8 decimal places.'),
     required: true,
     default: null,
+    patterns: [
+      {
+        regex: '^(?=.*[1-9])[0-9]{1,8}(\\.[0-9]{1,8})?$',
+        description: i18n(
+          'Must be an amount greater than 0, with up to 8 decimal places.',
+        ),
+      },
+    ],
   })),
-  fee: Value.dynamicText(async ({ effects }) => ({
-    name: i18n('Fee'),
-    description: i18n(
-      'Fees in sat/vbytes you want to pay for the transaction.',
-    ),
-    required: true,
-    default: null,
-  })),
+  fee: walletSendFee,
 })
 
 export const sendCoin = sdk.Action.withInput(
@@ -45,17 +49,16 @@ export const sendCoin = sdk.Action.withInput(
 
   // metadata
   async ({ effects }) => {
-    const conf = (await bitcoinConfFile.read().const(effects))!
-
     return {
       name: i18n('Send Coins'),
       description: i18n('Send coins to a Bitcoin address.'),
-      warning: null,
+      warning: i18n(
+        'Sends funds from wallet ${wallet} on this node. A sent transaction cannot be reversed: check the address and amount before you submit.',
+        { wallet: walletLabel(await getSelectedWallet(effects)) },
+      ),
       allowedStatuses: 'only-running',
       group: i18n('Wallet'),
-      visibility: !conf?.raw?.disablewallet
-        ? 'enabled'
-        : { disabled: i18n('Wallet is disabled') },
+      visibility: await walletVisibility(effects),
     }
   },
 
@@ -69,6 +72,14 @@ export const sendCoin = sdk.Action.withInput(
   async ({ effects, input }) => {
     const { address, amount, fee } = input
 
+    assertNonemptyWalletSendFee(fee)
+    // Text patterns and required accept an empty string.
+    if (amount === '') {
+      throw new Error(
+        i18n('Must be an amount greater than 0, with up to 8 decimal places.'),
+      )
+    }
+
     const mountpoint = '/scripts'
 
     const wallet = await getSelectedWallet()
@@ -78,7 +89,7 @@ export const sendCoin = sdk.Action.withInput(
       { imageId: 'bitcoind' },
       sdk.Mounts.of()
         .mountVolume({
-          volumeId: 'main',
+          volume: sdk.volumes.main,
           subpath: null,
           mountpoint: rootDir,
           readonly: false,

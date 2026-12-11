@@ -3,16 +3,23 @@
 ## Documentation
 
 - [Start9 Bitcoin guides](https://docs.start9.com/bitcoin-guides/) — operating-a-Bitcoin-node guides curated for StartOS users (connecting wallets, dependent services, common workflows).
-- [Bitcoin Knots SHA256](https://github.com/paulscode/knots-sha256) — the node this package installs: Bitcoin Knots' policy patch series maintained on top of Bitcoin Core for the SHA256 chain, consensus-identical to Bitcoin Core.
+- [Bitcoin Knots SHA256](https://github.com/paulscode/knots-sha256) — the node this package installs: Bitcoin Knots' policy patch series maintained on top of Bitcoin Core for the SHA256 chain, consensus-identical to Bitcoin Core. Releases and their signed `SHA256SUMS` are published there.
 - [About Bitcoin Knots](https://bitcoinknots.org/#about) — the original project's description of how Knots' policy controls differ from Bitcoin Core.
+- [Configuration file](https://github.com/paulscode/knots-sha256/blob/v32.1.knots-sha256.20261113/doc/bitcoin-conf.md) — how `bitcoin.conf` is read and what its options mean.
+- [Tor](https://github.com/paulscode/knots-sha256/blob/v32.1.knots-sha256.20261113/doc/tor.md) — how the node reaches and accepts peers over Tor.
+- [I2P](https://github.com/paulscode/knots-sha256/blob/v32.1.knots-sha256.20261113/doc/i2p.md) — how the node reaches and accepts peers over I2P.
+- [ZeroMQ](https://github.com/paulscode/knots-sha256/blob/v32.1.knots-sha256.20261113/doc/zmq.md) — the block and transaction notifications other services subscribe to.
+- [Reducing traffic](https://github.com/paulscode/knots-sha256/blob/v32.1.knots-sha256.20261113/doc/reduce-traffic.md) — the upload limit, blocks-only mode and other ways to cut bandwidth.
+- [Managing wallets](https://github.com/paulscode/knots-sha256/blob/v32.1.knots-sha256.20261113/doc/managing-wallets.md) — creating, backing up and restoring the node's wallets.
+- [assumeutxo](https://github.com/paulscode/knots-sha256/blob/v32.1.knots-sha256.20261113/doc/assumeutxo.md) — how a node syncs from a UTXO snapshot and validates the older blocks in the background.
 
 ## What you get on StartOS
 
-- A full Bitcoin Knots SHA256 node — Bitcoin Core 32.x consensus with Knots' policy controls and defaults — with three interfaces: **RPC Interface** (JSON-RPC for wallets and dependent services), **Peer Interface** (the network port other nodes connect to), and **ZeroMQ Interface** (block/transaction notifications, when ZMQ is enabled).
+- A full Bitcoin Knots SHA256 node — Bitcoin Core 32.x consensus with Knots' policy controls and defaults — with two interfaces: **RPC Interface** (JSON-RPC for wallets and dependent services) and **Peer Interface** (the network port other nodes connect to). ZeroMQ block and transaction notifications reach other services on your server that subscribe to them; ZeroMQ is not exposed to your local network.
 - An embedded **i2pd** sidecar that brings up I2P transport automatically — your node accepts inbound peers over I2P out of the box, with a separate **I2P Daemon Console** interface available when you turn the i2pd web console on.
-- An automatic Tor outbound proxy (your node reaches `.onion` peers without configuration); add a `.onion` to the Peer Interface to advertise yourself and accept inbound Tor connections too.
-- Pruned by default, to about 5 GB of blocks, on any disk. This is a companion meant to run beside your main node, so a second full copy of the same chain is rarely what you want. Set **Pruning** to 0 under Actions and Config, Other Settings, for a full archival node; the field's minimum stays disk-aware, so archival is offered only where the disk could hold it. Pruning disables `txindex`. The transition is transparent — pruned nodes route RPC through a small `btc-rpc-proxy` sidecar so port 8332 always serves RPC the same way, and it fetches any block your node has pruned from the peer-to-peer network on demand, so wallets and services see a node that behaves as though nothing were pruned.
-- **A separate package from the official Bitcoin service, deliberately.** This is a companion node: its own id, its own ports, its own data. Install it *alongside* the official Bitcoin or Bitcoin Knots service, not instead of it, and run a Knots node with Knots' policy defaults beside the node your other services already depend on.
+- An automatic Tor outbound proxy (your node reaches `.onion` peers without configuration); add a `.onion` to the Peer Interface to advertise yourself and accept inbound Tor connections too. Peers that reach you over your `.onion` learn only that address, never your public IP.
+- Pruned by default, to about 5 GB of blocks, on any disk. This is a companion meant to run beside your main node, so a second full copy of the same chain is rarely what you want. Set **Pruning** to 0 in **Other Settings** for a full archival node; on a disk under roughly 900 GB the field requires at least 550 MiB, so archival is offered only where the disk could hold it. Pruning disables `txindex`. The transition is transparent — pruned nodes route RPC through a small `btc-rpc-proxy` sidecar so the RPC port always serves RPC the same way, and it fetches any block your node has pruned from the peer-to-peer network on demand, so wallets and services see a node that behaves as though nothing were pruned.
+- **A separate package from the official Bitcoin service, deliberately.** This is a companion node: its own id, its own ports, its own data. Install it _alongside_ the official Bitcoin or Bitcoin Knots service, not instead of it, and run a Knots node with Knots' policy defaults beside the node your other services already depend on.
 
   This is the one place this service differs from the drop-in package it is built from. That one shares the `bitcoind` package id with Bitcoin Core and Bitcoin Knots, so switching between them keeps the synced chain. This one does not share it, so there is no switching and nothing is inherited: installing it starts its own Initial Block Download into its own volume. That is the cost of being able to run both at once.
 
@@ -37,9 +44,9 @@ The JSON-RPC API is on port 18432 of this server (8332 inside the service; the m
 Four configuration actions cover the full set of editable `bitcoin.conf` values, grouped to be navigable:
 
 - **Mempool Settings** — Knots' policy controls (OP_RETURN limits, parasite/token filters, replacement rules, ancestor/descendant limits, dust relay fee, etc.) plus standard mempool sizing.
-- **Peer Settings** — `onlynet`, BIP324 v2 transport, I2P SAM proxy on/off, manual peers, max connections.
-- **RPC Settings** — RPC threads, work queue, server timeout.
-- **Other Settings** — ZMQ, txindex, block templates, the block weight reserved for a mining service's coinbase, coinstats index, block filters (BIP158/157), pruning, dbcache, wallet master switches, NAT-PMP, max upload target, and more.
+- **Peer Settings** — `onlynet`, BIP324 v2 transport, private broadcast, I2P SAM proxy on/off, manual peers, max connections. **Connect** turns off automatic outbound connections even if its list is empty. Saving an existing Connect configuration keeps any `addnode` entries written by hand in `bitcoin.conf`.
+- **RPC Settings** — RPC threads, work queue, server timeout, and the maximum number of RPC connections (64 by default; raise it if services that use Bitcoin stall).
+- **Other Settings** — ZMQ, txindex, block templates, the block weight reserved for a mining service's coinbase, coinstats index, block filters (BIP158/157), pruning, dbcache, wallet master switches, NAT-PMP, max upload target, and more. If `bitcoin.conf` specifies an upload limit with a unit suffix, the field appears blank. Entering a number in MiB replaces it.
 
 Turning on txindex, the coinstats index, or block filters after the chain is already synced starts a rebuild from the first block. The **Index Sync** health check on the Dashboard tracks it, and anything relying on that index — transaction lookups, filter-based wallet scans — stays incomplete until it finishes, even though the node itself reports fully synced.
 
@@ -54,10 +61,10 @@ The update reattaches existing peer addresses to the current peer interface thro
 
 ### Wallet (on-node wallets)
 
-When wallets are not disabled, the node ships with a basic wallet toolkit you can drive from actions:
+These actions become available once the running node confirms wallet RPCs are enabled:
 
 - **Select Wallet** — choose which wallet the other Wallet actions operate on. It defaults to `coin`, and the dropdown also lists wallets created by dependent services such as BTCPay Server/NBXplorer (including bitcoind's unnamed default wallet).
-- **Get Address**, **Get Balance**, **Send Coins**, **Send All Coins**, **Sign Message**.
+- **Get Address**, **Get Balance**, **Send Coins**, **Send All Coins**, **Sign Message**. A sent transaction can't be reversed, so check the address and amount before you submit.
 - **Backup wallet** / **Restore wallet** / **Remove wallet**. Backup wallet replaces the selected wallet's previous backup, and Restore wallet only works once that wallet has been removed; both ask for confirmation.
 
 Every action above acts on the currently selected wallet, so if you run more than one wallet (for example alongside BTCPay Server) use **Select Wallet** to point them at the right one first — otherwise they operate on `coin`. For day-to-day use prefer a dedicated wallet pointed at the RPC interface; the action surface here is mainly for one-off recovery and maintenance.
@@ -75,12 +82,13 @@ Every action above acts on the currently selected wallet, so if you run more tha
 
 ### Advanced
 
-- **Download UTXO Snapshot (assumeutxo)** — fast-sync from a recent UTXO snapshot; available while running, hidden once fully synced. The URL must be a direct `https://` link to a `.dat` snapshot file, and the download needs 11 GiB of free disk space. Bitcoin reaches the tip quickly, then downloads and validates the older blocks in the background; the **Background Validation** health check tracks that, and services that read the whole chain, such as Electrum servers, can't index until it finishes. Not offered on a pruned node with the block filter or coin stats index on (a Bitcoin Core 32.1 bug stops the node at the end of background validation).
+- **Download UTXO Snapshot (assumeutxo)** — fast-sync from a recent UTXO snapshot; available while running, hidden once fully synced. The URL must be a direct `https://` link to a `.dat` snapshot file, and the download needs 11 GiB of free disk space. Bitcoin reaches the tip quickly, then downloads and validates the older blocks in the background; the **Background Validation** health check tracks that, and services that read the whole chain, such as Electrum servers, can't index until it finishes. The action waits for the running node to confirm its pruning and index settings. It is not offered on a pruned node with the block filter or coin stats index on (a Bitcoin Core 32.1 bug stops the node at the end of background validation).
 - **Runtime Information** — connection count, block height, sync progress, soft-fork status, and (when enabled) the IPC socket path.
 - **Enable IPC** — toggle the experimental multiprocess IPC socket. Toggling switches the running binary and the action restarts Bitcoin to apply the change; leave it off unless an integration you're using calls for it.
 
 ## Limitations
 
+- **Blockchain data is not backed up.** Backups cover `bitcoin.conf`, wallets and `peers.dat`; block and chainstate data re-sync after a restore. If a backup stops because a wallet is under an excluded folder, move the wallet to a backed-up folder on the Bitcoin volume before retrying.
 - **Wallet actions cover hot-wallet basics only.** Anything beyond the listed actions (coin control, PSBTs, multisig, hardware-wallet flows) needs an external wallet talking to the RPC interface.
 - **Advanced i2pd tuning is not exposed.** Bandwidth class, transit share, floodfill, console, and tunnel limits are baked into the bundled `i2pd.conf`. To change them, edit `i2pd.conf` on the `i2pd` volume directly.
 - **The service log filters the I2P router's routine chatter.** Lines the router still prints carry an `[i2pd]` prefix; Bitcoin's own lines are unprefixed. Real router problems still appear — only known-routine network noise is dropped.

@@ -36,6 +36,13 @@ bytespersigopstrict=-9223372036854775809
   )
 })
 
+test('legacy policy integers accept numeric whitespace preserved by the tokenizer', () => {
+  assert.deepEqual(
+    fromBitcoinConf('maxscriptsize=\v-1\nbytespersigop=\f20\n'),
+    { maxscriptsize: '4294967295', bytespersigop: '20' },
+  )
+})
+
 test('rewrites network overrides without reordering repeated options', () => {
   const conf = fromBitcoinConf(`regtest.bytespersigopstrict=-1
 
@@ -96,6 +103,13 @@ test('maxmempool=0 sets no budget, so the default bounds the limit', () => {
   assert.equal(
     rewrite('maxmempool=0\nlimitclustersize=-1\n'),
     `maxmempool=0\nlimitclustersize=7500 # ${AUTO_CLUSTER_SIZE}\n`,
+  )
+})
+
+test('legacy cluster limits and mempool budgets accept numeric whitespace', () => {
+  assert.equal(
+    rewrite('limitclustersize=\v-1\n\n[main]\nmaxmempool=\f5\n'),
+    `limitclustersize=125 # ${AUTO_CLUSTER_SIZE}\n\n[main]\nmaxmempool=\f5\n`,
   )
 })
 

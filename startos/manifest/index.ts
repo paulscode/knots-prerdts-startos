@@ -18,49 +18,34 @@ export const manifest = setupManifest({
   upstreamRepo: 'https://github.com/paulscode/knots-sha256',
   marketingUrl: 'https://github.com/paulscode/knots-sha256',
   description: { short, long },
-  // StartOS 0.4.0.2, not the SDK's default, so the registry hides releases from
-  // older servers. Every release from 2026-10-11 on targets 0.4.0.2.
-  osVersion: '0.4.0.2',
   volumes: ['main', 'i2pd', 'public'],
   images: {
     bitcoind: {
       source: {
         dockerBuild: {
           buildArgs: {
-            // The full release string of the Bitcoin Knots SHA256 release this
-            // package installs (`tools/cfg version` → version_string in the
-            // framework repo). The Dockerfile downloads
-            // bitcoin-${VERSION}-<host>.tar.gz, SHA256SUMS and SHA256SUMS.asc
-            // from that release's GitHub Release page and verifies the
-            // signature against the pinned maintainer key. See UPDATING.md.
+            // The release's full version string; see UPDATING.md.
             VERSION: '32.1.knots-sha256.20261130',
           },
         },
       },
       arch: ['x86_64', 'aarch64', 'riscv64'],
     },
-    // v0.8.1 is the first proxy release safe to run in front of a pruned node.
-    // It fixes the witness check that rejected every block whose coinbase
-    // commits to witnesses the block does not carry (valid blocks mined during
-    // SegWit signalling; mainnet 434499 is the first, and an indexer could
-    // never pass that height), and the passthrough cookie being read once at
-    // startup, which answered dependents 401 from the node's next restart on.
-    // v0.8.0 has both defects. Carried from knots-prerdts-startos.
     proxy: {
       source: {
-        dockerTag: 'ghcr.io/start9labs/btc-rpc-proxy:v0.8.4',
+        dockerTag: 'ghcr.io/start9labs/btc-rpc-proxy:v0.8.5',
       },
       arch: ['x86_64', 'aarch64', 'riscv64'],
     },
     python: {
       source: {
-        dockerTag: 'python:3.14.8-alpine',
+        dockerTag: 'python:3.15.2-alpine',
       },
       arch: ['x86_64', 'aarch64', 'riscv64'],
     },
     i2pd: {
       source: {
-        dockerTag: 'purplei2p/i2pd:release-2.59.0',
+        dockerTag: 'purplei2p/i2pd:release-3.0.0',
       },
       arch: ['x86_64', 'aarch64'],
       emulateMissing: true,

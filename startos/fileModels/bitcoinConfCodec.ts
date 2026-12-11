@@ -12,13 +12,21 @@ const INT64_MAX = -INT64_MIN - 1n
 
 // The legacy node's saturating decimal int64 parsing.
 function legacyInt64(value: string): bigint {
-  const n = BigInt(/^[+-]?[0-9]+/.exec(value)?.[0] ?? '0')
+  const prefix = /^[ \t\r\n\v\f]*([+-]?[0-9]+)/.exec(value)?.[1]
+  const n = BigInt(prefix ?? '0')
   return n < INT64_MIN ? INT64_MIN : n > INT64_MAX ? INT64_MAX : n
 }
 
 function legacyUint32(value: string): string {
   return BigInt.asUintN(UINT32_BITS, legacyInt64(value)).toString()
 }
+
+// The node's integer reading of a config value.
+export const configInteger = (value: string) => Number(legacyInt64(value))
+
+// The node's boolean reading of a config value.
+export const configFlag = (value: string) =>
+  value === '' || legacyInt64(value) !== 0n
 
 function scopedOption(key: string, section?: string) {
   const dot = section ? -1 : key.indexOf('.')
@@ -28,32 +36,96 @@ function scopedOption(key: string, section?: string) {
   }
 }
 
-export function fromBitcoinConf(text: string) {
+// The node preserves vertical tabs and form feeds in config tokens.
+const trimConfig = (s: string) => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '')
+
+export type ConfigValue = string | true
+
+type ConfigLine =
+  | { section: string }
+  | { key: string; value: string; comment: string }
+
+export function* bitcoinConfLines(text: string): Generator<ConfigLine> {
+  for (const line of text.split('\n')) {
+    const [entry, ...comment] = line.split('#').map(trimConfig)
+    if (entry.startsWith('[') && entry.endsWith(']')) {
+      yield { section: entry.slice(1, -1) }
+      continue
+    }
+    const eq = entry.indexOf('=')
+    if (eq !== -1)
+      yield {
+        key: trimConfig(entry.slice(0, eq)),
+        value: trimConfig(entry.slice(eq + 1)),
+        comment: comment.join('#'),
+      }
+  }
+}
+
+export function configOption(key: string) {
+  const negated = key.startsWith('no')
+  return { name: negated ? key.slice(2) : key, negated }
+}
+
+/** Appends one setting in file order: a negation clears earlier values, and a double negation supplies a boolean. */
+export function appendConfigValue(
+  values: ConfigValue[],
+  value: string,
+  negated: boolean,
+) {
+  if (!negated) values.push(value)
+  else if (configFlag(value)) values.length = 0
+  else values.push(true)
+}
+
+/**
+ * Parses bitcoin.conf. Default-section `connect` and the named `scalars`
+ * resolve their negations in file order.
+ */
+export function fromBitcoinConf(
+  text: string,
+  scalars: ReadonlySet<string> = new Set(),
+) {
   const conf: Record<string, unknown> = {}
   const sections = new Map<string, Record<string, unknown>>()
+  const settings = new Map<string, ConfigValue[]>()
   let entries = conf
   let section: string | undefined
-  for (const line of text.split('\n')) {
-    const [entry, ...comment] = line.split('#').map((part) => part.trim())
-    if (entry.startsWith('[') && entry.endsWith(']')) {
-      section = entry.slice(1, -1)
+  for (const line of bitcoinConfLines(text)) {
+    if ('section' in line) {
+      section = line.section
       entries = sections.get(section) ?? {}
       sections.set(section, entries)
       continue
     }
-    const eq = entry.indexOf('=')
-    if (eq === -1) continue
-    const key = entry.slice(0, eq).trim()
-    const value = entry.slice(eq + 1).trim()
+    const { key, value, comment } = line
+    const { name, negated } = configOption(key)
     const { option } = scopedOption(key, section)
     const normalized = uint32Options.has(option)
       ? legacyUint32(value)
-      : option === 'limitclustersize' && comment.join('#') === AUTO_CLUSTER_SIZE
+      : option === 'limitclustersize' && comment === AUTO_CLUSTER_SIZE
         ? NO_CLUSTER_SIZE_LIMIT
         : value
+    if (entries === conf && (name === 'connect' || scalars.has(name))) {
+      const values = settings.get(name) ?? []
+      appendConfigValue(values, negated ? value : normalized, negated)
+      settings.set(name, values)
+      continue
+    }
     entries[key] = Object.hasOwn(entries, key)
       ? [entries[key], normalized].flat()
       : normalized
+  }
+  const connect = settings.get('connect')
+  settings.delete('connect')
+  for (const [name, values] of settings) {
+    // The node reads the first scalar value after the last negation.
+    conf[name] = values[0] ?? false
+    if (!values.length) conf[`no${name}`] = '1'
+  }
+  if (connect) {
+    conf.connect = connect.filter((peer) => typeof peer === 'string')
+    if (connect.includes(true)) conf.noconnect = '0'
   }
   return Object.fromEntries([...sections, ...Object.entries(conf)])
 }
@@ -94,7 +166,6 @@ const CLUSTER_SIZE_KVB_MAX_FOR_MEMPOOL =
   INT64_MAX / MEMPOOL_BYTES_PER_CLUSTER_KVB
 
 const min = (a: bigint, b: bigint) => (a < b ? a : b)
-const configFlag = (value: string) => value === '' || legacyInt64(value) !== 0n
 
 function largestClusterSizeKvb(settings: ConfigSetting[]): string {
   const budgetScopes = new Set<string | null>()

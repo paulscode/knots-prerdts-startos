@@ -38,8 +38,6 @@ export const rpcLocalHostId = 'rpc-local'
 // Interface ids (the exported service interfaces on the hosts above).
 export const rpcInterfaceId = 'rpc'
 export const peerInterfaceId = 'peer'
-export const zmqBlockInterfaceId = 'zmq-block'
-export const zmqTxInterfaceId = 'zmq-tx'
 
 export const zmqPortBlock = 28332
 export const zmqPortTransaction = 28333
@@ -63,6 +61,7 @@ export const peerPortLocalExternal = 18434
 export const rpcPortLocalExternal = 18435
 export const zmqPortBlockExternal = 18532
 export const zmqPortTransactionExternal = 18533
+export const peerPortOnionExternal = 18436
 
 /** Host-side port the public `peer` binding prefers. */
 export const peerPortExternal = 18433
@@ -70,6 +69,10 @@ export const peerPortExternal = 18433
 export const peerPortInternal = 58333
 /** Container port bitcoind whitelists (`whitebind`); the `peer-local` binding maps here. */
 export const peerPortLocal = 58334
+/** Container port Tor forwards onion peers to; relayed to `peerPortOnionLoopback`. */
+export const peerPortOnion = 58335
+/** Port bitcoind binds `=onion` on loopback, where Core expects its Tor peers to arrive from. */
+export const peerPortOnionLoopback = 58336
 
 /** Container port the proxy serves JSON-RPC on; the `rpc` binding maps here. */
 export const rpcPort = 8332
@@ -82,6 +85,10 @@ export const rpcallowip = '0.0.0.0/0'
 export const rootDir = '/root/.bitcoin'
 export const ipcSocketPath = `unix:${rootDir}/ipc/bitcoin-core.sock`
 export const rpccookiefile = '.cookie'
+
+export const snapshotDownloadMount = 'tmp'
+/** Backups omit this scratch subtree, not its siblings. */
+export const snapshotDownloadDir = `${snapshotDownloadMount}/snap`
 
 /** The volume dependents mount read-only for RPC (bitcoin-core-startos 31.2:4), holding copies bitcoind never touches. Mount the volume, never a file in it: each start replaces the copies. */
 export const rpcVolumeId = 'public'
@@ -97,18 +104,12 @@ export const i2pSocksPort = 4447
 export const i2PSamAddress = `127.0.0.1:${i2pSamPort}`
 
 export const bitcoinMounts = sdk.Mounts.of().mountVolume({
-  volumeId: 'main',
+  volume: sdk.volumes.main,
   subpath: null,
   mountpoint: rootDir,
   readonly: false,
 })
 
-/**
- * Removes one of bitcoind's secondary index directories under indexes/.
- * Series 31 keeps the coinstats one at `coinstatsindex`
- * (src/index/coinstatsindex.cpp); `coinstats` is the Knots 29 spelling.
- * `force` so an index that was never built is not an error.
- */
 export async function deleteIndex(
   effects: T.Effects,
   index: 'blockfilter' | 'coinstatsindex' | 'txindex',
@@ -174,9 +175,6 @@ export type GetBlockchainInfo = {
   warnings: string
 }
 
-/** RPC connection args shared by bitcoin-cli and shell-script wrappers.
- *  Pass `wallet` to scope a wallet RPC to a specific wallet — required once
- *  more than one wallet is loaded, or bitcoind fails with error -19. */
 export type ChainTip = {
   height: number
   hash: string
@@ -199,10 +197,13 @@ export type GetChainstates = {
   }[]
 }
 
+/** RPC connection args shared by bitcoin-cli and shell-script wrappers.
+ *  Pass `wallet` to scope a wallet RPC to a specific wallet — required once
+ *  more than one wallet is loaded, or bitcoind fails with error -19. */
 export function rpcArgs(opts: { wallet?: string } = {}): string[] {
   return [
     `-conf=${rootDir}/bitcoin.conf`,
-    `-rpccookiefile=${rootDir}/.cookie`,
+    `-rpccookiefile=${rootDir}/${rpccookiefile}`,
     `-rpcport=${rpcPortLocal}`,
     ...(opts.wallet !== undefined ? [`-rpcwallet=${opts.wallet}`] : []),
   ]
@@ -213,8 +214,71 @@ export function bitcoinCliArgs(opts: { wallet?: string } = {}): string[] {
   return ['bitcoin-cli', ...rpcArgs(opts)]
 }
 
-/** Historical hardcoded wallet name used by the Wallet-group Actions. */
+export const localBitcoinCliArgs = () => [
+  ...bitcoinCliArgs(),
+  '-rpcconnect=127.0.0.1',
+]
+
+export const listWalletsArgs = () => [...localBitcoinCliArgs(), 'listwallets']
+
+type BitcoinCliResult = { exitCode: number | null; stderr: string | Buffer }
+
+export function bitcoinCliErrorCode(result: BitcoinCliResult): number | null {
+  if (!result.exitCode) return null
+  const code = /^error code: (-\d+)$/m.exec(String(result.stderr))?.[1]
+  return code === undefined ? null : Number(code)
+}
+
+export function parseWalletList(stdout: string | Buffer): string[] {
+  const wallets: unknown = JSON.parse(String(stdout))
+  if (
+    !Array.isArray(wallets) ||
+    wallets.some((name) => typeof name !== 'string')
+  )
+    throw new Error('Invalid listwallets response')
+  return wallets
+}
+
+/** Null when the RPC response does not establish wallet availability. */
+export function walletRpcAvailability(
+  result: BitcoinCliResult & { stdout: string | Buffer },
+): boolean | null {
+  if (bitcoinCliErrorCode(result) === -32601) return false
+  if (result.exitCode !== 0) return null
+  try {
+    parseWalletList(result.stdout)
+    return true
+  } catch {
+    return null
+  }
+}
+
 export const defaultWalletName = 'coin'
+
+function walletSendFeeError(): string {
+  return i18n(
+    'Must be greater than 0 and at most 1000 sat/vB, with up to 3 decimal places.',
+  )
+}
+
+export const walletSendFee = sdk.Value.dynamicText(async () => ({
+  name: i18n('Fee'),
+  description: i18n(
+    'Fee rate in sat/vB: greater than 0 and at most 1000, with up to 3 decimal places.',
+  ),
+  required: true,
+  default: null,
+  patterns: [
+    {
+      regex: '^(?=.*[1-9])([0-9]{1,3}(\\.[0-9]{1,3})?|1000(\\.0{1,3})?)$',
+      description: walletSendFeeError(),
+    },
+  ],
+}))
+
+export function assertNonemptyWalletSendFee(fee: string): void {
+  if (fee === '') throw new Error(walletSendFeeError())
+}
 
 /** Display label for a wallet name — bitcoind's default wallet is '' (empty). */
 export function walletLabel(name: string): string {
@@ -226,10 +290,29 @@ export function walletLabel(name: string): string {
  *  Pass `effects` to subscribe reactively (metadata builders); omit it for a
  *  one-shot read (execution functions). */
 export async function getSelectedWallet(effects?: T.Effects): Promise<string> {
-  const store = effects
-    ? await storeJson.read().const(effects)
-    : await storeJson.read().once()
-  return store?.selectedWallet ?? defaultWalletName
+  const selected = storeJson.read((s) => s.selectedWallet)
+  return (
+    (effects ? await selected.const(effects) : await selected.once()) ??
+    defaultWalletName
+  )
+}
+
+export const walletBlockReason = (available: boolean | null) =>
+  available === true
+    ? null
+    : available === false
+      ? ('Wallet is disabled' as const)
+      : ('The Bitcoin RPC Interface is not ready' as const)
+
+/** Wallet actions require confirmed RPC availability for this run. */
+export async function walletVisibility(
+  effects: T.Effects,
+): Promise<'enabled' | { disabled: string }> {
+  const available = await storeJson
+    .read((s) => s.walletRpcAvailable)
+    .const(effects)
+  const reason = walletBlockReason(available)
+  return reason ? { disabled: i18n(reason) } : 'enabled'
 }
 
 /** True if `name` is safe to embed in a filesystem path under the datadir.

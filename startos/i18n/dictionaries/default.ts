@@ -33,12 +33,8 @@ const dict = {
   'Listens for JSON-RPC commands': 101,
   Peer: 102,
   'Listens for incoming connections from peers on the bitcoin network': 103,
-  'ZeroMQ Block': 104,
   'I2P Daemon Console': 105,
   'Interface to access the embedded I2P daemon console': 106,
-  'Streams real-time Bitcoin block notifications (hashes and raw data)': 107,
-  'ZeroMQ Transaction': 108,
-  'Streams real-time Bitcoin transaction notifications (hashes, raw data, and sequence)': 109,
 
   // actions/generateRpcUser.ts
   Username: 200,
@@ -188,7 +184,7 @@ const dict = {
   'Connect Peer': 1245,
   Connect: 1246,
   'Connect Nodes': 1247,
-  'Add addresses of nodes for Bitcoin to EXCLUSIVELY connect to.': 1248,
+  'Node addresses. The list can be empty.': 1248,
   "Must be either a domain name, or an IPv4 or IPv6 address. Be sure to include the port number, but do not include protocol scheme (eg 'http://').": 1249,
   'Add Node': 1250,
   'Add Nodes': 1251,
@@ -284,6 +280,9 @@ const dict = {
   requests: 1607,
   'RPC Settings': 1608,
   'Edit the RPC settings in bitcoin.conf': 1609,
+  'Max RPC Connections': 1610,
+  'Set the maximum number of clients connected to the RPC and REST server at once. Services on this server that use Bitcoin, such as Electrs, each keep several connections open; once the limit is reached, every other client waits until one closes.': 1611,
+  connections: 1612,
 
   // actions/config/other.ts
   'ZeroMQ Enabled': 1700,
@@ -306,7 +305,7 @@ const dict = {
   'The fee rate (in BTC/kB) that indicates your tolerance for discarding change by adding it to the fee.': 1716,
   'BTC/kB': 1717,
   Pruning: 1718,
-  'Set the maximum size of the blockchain you wish to store on disk. Set to 0 to store the entire blockchain (full archival).': 1719,
+  'Set the maximum size of the blockchain to store on disk. On larger disks, 0 keeps all blocks and 1 enables manual pruning via RPC.': 1719,
   'If your node is already pruned increasing this value will require re-syncing your node. Switching from a full archival node to pruned will disable txindex (if enabled)': 1720,
   'Pruning required, enter value': 1721,
   'Full archival': 2900,
@@ -370,9 +369,9 @@ const dict = {
   'The Bitcoin address you want to send the funds.': 1923,
   'Must be alphanumeric.': 1924,
   Amount: 1925,
-  'Amount of the transaction. (in BTC)': 1926,
+  'Amount to send, in BTC, with up to 8 decimal places.': 1926,
   Fee: 1927,
-  'Fees in sat/vbytes you want to pay for the transaction.': 1928,
+  'Fee rate in sat/vB: greater than 0 and at most 1000, with up to 3 decimal places.': 1928,
 
   // actions/wallet - sendallcoin.ts
   'Send All Coins': 1930,
@@ -400,7 +399,7 @@ const dict = {
 
   // actions/backupwallet.ts
   'Backup wallet': 2500,
-  'Backup wallet in a file for startOS system backup': 2501,
+  'Writes a copy of wallet ${wallet} to the file ${file} at the top of the main data volume, which StartOS backups include. Restore wallet reads it back from there.': 2501,
   'Your wallet has backup in coin.dat': 2502,
   'Wallet ${wallet} has been backed up to ${file}': 2503,
 
@@ -448,7 +447,7 @@ const dict = {
   'Reduce bandwidth by not relaying transactions. Blocks will still be downloaded and validated normally. Disables the mempool, wallet transaction broadcasting, and fee estimation.': 2913,
   Default: 2914,
 
-  '- Add Node: connect to these nodes in addition to the peers Bitcoin finds itself.\n- Connect: connect only to these nodes. Bitcoin makes no other outbound connections.': 3105,
+  '- Add Node: connect to these nodes in addition to the peers Bitcoin finds itself.\n- Connect: disable automatic outbound connections. Saving an existing Connect configuration keeps any hand-written addnode entries in bitcoin.conf.': 3105,
   'Bitcoin forgets the peers it has learned and finds new ones when it next starts, so connecting may take longer.': 3106,
   'Replaces any earlier backup of wallet ${wallet} with a copy of the wallet as it is now.': 3107,
   'Recreates wallet ${wallet} from its backup file and loads it. Bitcoin refuses if that wallet still exists.': 3108,
@@ -470,9 +469,20 @@ const dict = {
   'Background Validation': 3124,
   'Every block is validated': 3125,
   'Validating historical blocks: ${percentage}%': 3126,
-  'Bitcoin did not answer this check within a minute': 3127,
-  'The I2P router did not answer within a minute': 3128,
   'Not available on a pruned node with the block filter or coin stats index on: the node would stop when background validation finishes (Bitcoin Core 32.1 bug #36939). Turn the index off first, or sync without a snapshot.': 3129,
+
+  // actions/sendcoin.ts, actions/sendallcoin.ts, utils.ts (wallet sends)
+  'Sends funds from wallet ${wallet} on this node. A sent transaction cannot be reversed: check the address and amount before you submit.': 3200,
+  'Sends the entire balance of wallet ${wallet} on this node. A sent transaction cannot be reversed: check the address before you submit.': 3201,
+  'Must be an amount greater than 0, with up to 8 decimal places.': 3202,
+  'Must be greater than 0 and at most 1000 sat/vB, with up to 3 decimal places.': 3203,
+
+  // fileModels/bitcoin.conf.ts, actions/config/peers.ts (private broadcast)
+  'Private Broadcast': 3204,
+  'Broadcast transactions submitted via the sendrawtransaction RPC over a separate short-lived Tor or I2P connection each, hiding the originator IP from peers and unlinking multiple transactions from the same sender. Such transactions bypass your own mempool, so they do not appear in getrawmempool. Only affects sendrawtransaction; wallet sends are unaffected.': 3205,
+  'Requires Tor or I2P to actually be reachable: I2P is enabled by default, while Tor requires the Tor service to be installed and running. While neither is reachable, transactions submitted this way are retried but never reach the network.': 3206,
+  'Bitcoin refuses to start with both Private Broadcast and Connect Peer set to Connect. Private broadcast opens its own connections to randomly chosen Tor or I2P peers, which Connect forbids. Choose Add Node instead, or turn off Private Broadcast.': 3207,
+  'Bitcoin refuses to start with Private Broadcast enabled while Onlynet excludes both Tor and I2P. Add onion to Onlynet, add i2p with the I2P SAM Proxy enabled, or turn off Private Broadcast.': 3208,
 } as const
 
 /**

@@ -1,10 +1,13 @@
-import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import { sdk } from '../sdk'
 import {
+  assertNonemptyWalletSendFee,
   ensureWalletLoaded,
   getSelectedWallet,
   rootDir,
   rpcArgs,
+  walletLabel,
+  walletSendFee,
+  walletVisibility,
 } from '../utils'
 import { i18n } from '../i18n'
 
@@ -23,14 +26,7 @@ const inputSpec = InputSpec.of({
       },
     ],
   })),
-  fee: Value.dynamicText(async ({ effects }) => ({
-    name: i18n('Fee'),
-    description: i18n(
-      'Fees in sat/vbytes you want to pay for the transaction.',
-    ),
-    required: true,
-    default: null,
-  })),
+  fee: walletSendFee,
 })
 
 export const sendAllCoin = sdk.Action.withInput(
@@ -39,17 +35,16 @@ export const sendAllCoin = sdk.Action.withInput(
 
   // metadata
   async ({ effects }) => {
-    const conf = (await bitcoinConfFile.read().const(effects))!
-
     return {
       name: i18n('Send All Coins'),
       description: i18n('Send all coins to a Bitcoin address.'),
-      warning: null,
+      warning: i18n(
+        'Sends the entire balance of wallet ${wallet} on this node. A sent transaction cannot be reversed: check the address before you submit.',
+        { wallet: walletLabel(await getSelectedWallet(effects)) },
+      ),
       allowedStatuses: 'only-running',
       group: i18n('Wallet'),
-      visibility: !conf?.raw?.disablewallet
-        ? 'enabled'
-        : { disabled: i18n('Wallet is disabled') },
+      visibility: await walletVisibility(effects),
     }
   },
 
@@ -63,6 +58,8 @@ export const sendAllCoin = sdk.Action.withInput(
   async ({ effects, input }) => {
     const { address, fee } = input
 
+    assertNonemptyWalletSendFee(fee)
+
     const mountpoint = '/scripts'
 
     const wallet = await getSelectedWallet()
@@ -72,7 +69,7 @@ export const sendAllCoin = sdk.Action.withInput(
       { imageId: 'bitcoind' },
       sdk.Mounts.of()
         .mountVolume({
-          volumeId: 'main',
+          volume: sdk.volumes.main,
           subpath: null,
           mountpoint: rootDir,
           readonly: false,
