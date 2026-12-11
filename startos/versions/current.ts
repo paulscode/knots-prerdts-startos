@@ -5,6 +5,8 @@ import { bitcoinConfFile } from '../fileModels/bitcoin.conf'
 import { restoreLegacyNoLimit } from '../fileModels/bitcoinConfCodec'
 import { onionBinding } from '../init/onionTarget'
 import { sdk } from '../sdk'
+import { rootDir } from '../utils'
+import { moveLegacyWallets } from '../walletLayout'
 import { raiseDatacarriercost32 } from './v32.1_0'
 
 /** Knots 29.3's built-in software expiry, which the pre-RDTS Other Settings form wrote on every save. */
@@ -55,6 +57,9 @@ const mempoolReset = {
 const knotsOnlyKey =
   /^(deprecatedrpc=create_bdb|blockmaxsize=|blockreconstructionextratxnsize=)/
 
+// Data written before #knotssha:32.1:8, and by older flavors, can still have wallets at the datadir root.
+const moveWallets = () => moveLegacyWallets(sdk.volumes.main.path, rootDir)
+
 const toCore = async ({ effects }: { effects: T.Effects }) => {
   await bitcoinConfFile.merge(effects, mempoolReset)
   const path = '/media/startos/volumes/main/bitcoin.conf'
@@ -73,6 +78,7 @@ const toCore = async ({ effects }: { effects: T.Effects }) => {
 
 const fromCore = {
   up: async ({ effects }: { effects: T.Effects }) => {
+    await moveWallets()
     await bitcoinConfFile.merge(effects, mempoolReset)
     await dropInheritedSoftwareExpiry(effects)
     await raiseDatacarriercost32(effects)
@@ -81,13 +87,14 @@ const fromCore = {
 
 const fromKnots = {
   up: async ({ effects }: { effects: T.Effects }) => {
+    await moveWallets()
     await dropInheritedSoftwareExpiry(effects)
     await raiseDatacarriercost32(effects)
   },
 }
 
 export const current = VersionInfo.of({
-  version: '#knotssha:32.1:7',
+  version: '#knotssha:32.1:8',
   releaseNotes: {
     en_US: `Bitcoin Knots SHA256 32.1: Bitcoin Knots' relay and mining policy controls, with Knots' defaults, on Bitcoin Core 32.1. It follows the same chain as Bitcoin Core.
 
@@ -107,6 +114,9 @@ export const current = VersionInfo.of({
 - An empty Connect list in Peer Settings turns off automatic outbound connections.
 - The built-in I2P router now uses i2pd 3.0.
 - When a number setting appears more than once in bitcoin.conf, the configuration actions now show and keep the value Bitcoin uses.
+- Wallets using the default location move into the wallets folder, so backups keep wallets named after blockchain data folders.
+- Backups no longer include the temporary chainstate and download of Download UTXO Snapshot.
+- After a restore, Download UTXO Snapshot is offered again until the node has synced.
 
 [Full release notes](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     es_ES: `Bitcoin Knots SHA256 32.1: los controles de política de retransmisión y minería de Bitcoin Knots, con los valores predeterminados de Knots, sobre Bitcoin Core 32.1. Sigue la misma cadena que Bitcoin Core.
@@ -127,6 +137,9 @@ export const current = VersionInfo.of({
 - Una lista vacía en el modo Conectar de los ajustes de pares desactiva las conexiones salientes automáticas.
 - El enrutador I2P integrado ahora usa i2pd 3.0.
 - Cuando un ajuste numérico aparece más de una vez en bitcoin.conf, las acciones de configuración ahora muestran y conservan el valor que usa Bitcoin.
+- Los monederos de la ubicación predeterminada se trasladan a la carpeta wallets, para que las copias de seguridad incluyan los que tienen el mismo nombre que una carpeta de datos de la cadena.
+- Las copias de seguridad ya no incluyen el chainstate temporal ni la descarga de Descargar instantánea UTXO.
+- Tras una restauración, Descargar instantánea UTXO vuelve a ofrecerse hasta que el nodo se haya sincronizado.
 
 [Notas completas de la versión](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     de_DE: `Bitcoin Knots SHA256 32.1: die Richtlinien für Weiterleitung und Mining von Bitcoin Knots, mit den Standardwerten von Knots, auf Bitcoin Core 32.1. Es folgt derselben Chain wie Bitcoin Core.
@@ -147,6 +160,9 @@ export const current = VersionInfo.of({
 - Eine leere Liste im Modus Verbinden deaktiviert automatische ausgehende Verbindungen.
 - Der integrierte I2P-Router verwendet jetzt i2pd 3.0.
 - Wenn eine numerische Einstellung mehrfach in bitcoin.conf steht, zeigen und behalten die Konfigurationsaktionen jetzt den Wert, den Bitcoin verwendet.
+- Wallets am Standardpfad werden in den Ordner wallets verschoben, sodass Backups auch Wallets mit dem Namen eines Blockchain-Datenordners enthalten.
+- Backups enthalten den temporären Chainstate und den Download von „UTXO-Snapshot herunterladen“ nicht mehr.
+- Nach einer Wiederherstellung wird „UTXO-Snapshot herunterladen“ wieder angeboten, bis der Knoten synchronisiert ist.
 
 [Vollständige Versionshinweise](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     pl_PL: `Bitcoin Knots SHA256 32.1: ustawienia zasad przekazywania i kopania z Bitcoin Knots, z domyślnymi wartościami Knots, na Bitcoin Core 32.1. Podąża za tym samym łańcuchem co Bitcoin Core.
@@ -167,6 +183,9 @@ export const current = VersionInfo.of({
 - Pusta lista w trybie Połącz wyłącza automatyczne połączenia wychodzące.
 - Wbudowany router I2P korzysta teraz z i2pd 3.0.
 - Gdy ustawienie liczbowe występuje w bitcoin.conf więcej niż raz, akcje konfiguracji pokazują i zachowują teraz wartość, której używa Bitcoin.
+- Portfele w domyślnej lokalizacji są przenoszone do folderu wallets, dzięki czemu kopie zapasowe obejmują też portfele o nazwach katalogów danych łańcucha bloków.
+- Kopie zapasowe nie zawierają już tymczasowego chainstate ani pobranego pliku akcji Pobierz migawkę UTXO.
+- Po przywróceniu akcja Pobierz migawkę UTXO jest ponownie dostępna, dopóki węzeł się nie zsynchronizuje.
 
 [Pełne informacje o wydaniu](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
     fr_FR: `Bitcoin Knots SHA256 32.1 : les réglages de politique de relais et de minage de Bitcoin Knots, avec les valeurs par défaut de Knots, sur Bitcoin Core 32.1. Il suit la même chaîne que Bitcoin Core.
@@ -187,11 +206,14 @@ export const current = VersionInfo.of({
 - Une liste vide en mode Connecter désactive les connexions sortantes automatiques.
 - Le routeur I2P intégré utilise désormais i2pd 3.0.
 - Lorsqu’un réglage numérique apparaît plusieurs fois dans bitcoin.conf, les actions de configuration affichent et conservent désormais la valeur utilisée par Bitcoin.
+- Les portefeuilles à l’emplacement par défaut sont déplacés dans le dossier wallets, de sorte que les sauvegardes incluent aussi ceux qui portent le nom d’un dossier de données de la blockchain.
+- Les sauvegardes n’incluent plus le chainstate temporaire ni le téléchargement de Télécharger l’instantané UTXO.
+- Après une restauration, Télécharger l’instantané UTXO est de nouveau proposé jusqu’à ce que le nœud soit synchronisé.
 
 [Notes de version complètes](https://github.com/paulscode/knots-sha256/releases/tag/v32.1.knots-sha256.20261130)`,
   },
   migrations: {
-    up: async () => {},
+    up: moveWallets,
     down: IMPOSSIBLE,
     // Arrival from another flavor. Leaving goes back to Bitcoin Core 32 only: older lines cannot take 32.x data.
     other: {
