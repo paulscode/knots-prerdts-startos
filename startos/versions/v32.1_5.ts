@@ -110,7 +110,7 @@ const notes = [
 
 export const v_32_1_5 = VersionInfo.of({
   // #knotsprerdts is this package's flavor and never changes (Datum (SHA256)
-  // Companion depends on >=#knotsprerdts:29.3:25). 32.1 is the Bitcoin Core base
+  // Companion depends on >=#knotsprerdts:29.3:29). 32.1 is the Bitcoin Core base
   // of the installed Bitcoin Knots SHA256 release; the trailing number is this
   // package's own revision.
   version: '#knotsprerdts:32.1:5',
